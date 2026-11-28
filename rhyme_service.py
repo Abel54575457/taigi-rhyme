@@ -922,8 +922,13 @@ class RhymeService:
         if not clean_text:
             return {"line_no": line_no, "text": raw_text, "is_valid": False}
 
-        # 判斷是否為純拼音（台羅）
-        is_pure_tailo = bool(re.match(r'^[a-zA-Z0-9\-\s\u0300-\u036f]+$', clean_text))
+        # 計算該行總音節數（漢字數 + 羅馬字音節數，支援全漢、全白話字/台羅、漢羅合用）
+        hanji_chars = re.findall(r'[\u4e00-\u9fff\u3400-\u4dbf\U00020000-\U0002ceaf]', clean_text)
+        roman_sylls = re.findall(r'[a-zA-Z\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f\u207f·•]+[0-9]?', clean_text)
+        syllable_count = len(hanji_chars) + len(roman_sylls)
+
+        # 判斷是否為純羅馬字（支援白話字 POJ 與教育部台羅 Tâi-lô）
+        is_pure_roman = bool(len(hanji_chars) == 0 and len(roman_sylls) > 0)
         
         end_word = ""
         tailo = ""
@@ -931,18 +936,24 @@ class RhymeService:
         rhyme_group = ""
         tone = None
         
-        if is_pure_tailo:
-            # 純台羅：取最後一個音節
-            tokens = [t for t in re.split(r'[\s\-]+', clean_text) if t]
+        # 檢查句尾是否為羅馬字（純白話字/台羅，或漢羅混合句尾為白話字/台羅）
+        trailing_roman_match = re.search(r'([a-zA-Z\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f\u207f·•\-]+[0-9]?)$', clean_text)
+
+        if is_pure_roman or trailing_roman_match:
+            roman_token = trailing_roman_match.group(1).strip('-') if trailing_roman_match else clean_text
+            tokens = [t for t in re.split(r'[\s\-]+', roman_token) if t]
             if tokens:
-                end_word = tokens[-1]
-                tailo = end_word
-                init, rhyme, tone = self.matcher.split_syllable(end_word)
-                grp_res = self.matcher.get_rhyme_group(end_word)
+                last_syl = tokens[-1]
+                # 若句尾是連字號複合詞（如 chhun-hong, sim-koaⁿ），保留整個複合詞作為 end_word，並解析最後音節
+                space_parts = [p for p in re.split(r'\s+', roman_token) if p]
+                end_word = space_parts[-1] if space_parts else last_syl
+                tailo = self.matcher.poj_to_tailo(end_word)
+                init, rhyme, tone = self.matcher.split_syllable(last_syl)
+                grp_res = self.matcher.get_rhyme_group(last_syl)
                 if grp_res:
                     rhyme_group = grp_res["group_id"]
         else:
-            # 漢字或漢羅混合：嘗試取最後2字看是否為辭典詞彙
+            # 句尾為漢字：嘗試取最後2字看是否為辭典詞彙
             last_two = clean_text[-2:] if len(clean_text) >= 2 else ""
             two_word_matches = self.lookup_word(last_two) if last_two else []
             
@@ -970,23 +981,18 @@ class RhymeService:
                     tailo = m["tailo"]
                     rhyme_group = m["rhyme_group"]
                     tone = m["tone"]
-                else:
-                    # 若漢字查不到，檢查末尾是否為拼音音節
-                    tailo_match = re.search(r'([a-zA-Z\u0300-\u036f]+[0-9]?)$', clean_text)
-                    if tailo_match:
-                        syl = tailo_match.group(1)
-                        end_word = syl
-                        tailo = syl
-                        grp_res = self.matcher.get_rhyme_group(syl)
-                        if grp_res:
-                            rhyme_group = grp_res["group_id"]
 
-        # 萃取末字韻母
-        rhyme = ""
-        if tailo:
+        # 萃取末字韻母（標準台羅與白話字雙格式）
+        if tailo and not rhyme:
             parts = [s for s in re.split(r'[\s\-]+', tailo.split('/')[0]) if s and s != '--']
             if parts:
-                _, rhyme, _ = self.matcher.split_syllable(parts[-1])
+                _, rhyme, parsed_tone = self.matcher.split_syllable(parts[-1])
+                if tone is None:
+                    tone = parsed_tone
+
+        end_tailo_norm = self.matcher.poj_to_tailo(tailo) if tailo else ""
+        end_poj_norm = self.matcher.tailo_to_poj(end_tailo_norm) if end_tailo_norm else ""
+        rhyme_poj = self.matcher.tl_rhyme_to_poj(rhyme) if rhyme else "" 
 
         # 計算聲調類型 (平聲 1, 5; 仄聲 2, 3, 4, 7, 8)
         tone_type = ""
@@ -1004,9 +1010,12 @@ class RhymeService:
             "text": raw_text,
             "is_section_header": False,
             "is_valid": bool(end_word),
+            "syllable_count": syllable_count,
             "end_char": end_word,
-            "end_tailo": tailo,
+            "end_tailo": end_tailo_norm or tailo,
+            "end_poj": end_poj_norm,
             "rhyme": rhyme,
+            "rhyme_poj": rhyme_poj,
             "rhyme_group": rhyme_group,
             "group_desc": group_info.get("description", "未分類/未知"),
             "group_type": group_info.get("type", ""),
@@ -1479,8 +1488,9 @@ class RhymeService:
             params.append(rhyme_group)
             
         if rhyme:
+            norm_rh = self.matcher.normalize_rhyme_to_tl(rhyme)
             where_clauses.append("w.last_rhyme = ?")
-            params.append(rhyme.strip().lower())
+            params.append(norm_rh)
             
         if tone is not None:
             if isinstance(tone, (list, tuple, set)):
@@ -1511,8 +1521,13 @@ class RhymeService:
             params.append(f"%{pos}%")
             
         if keyword:
-            where_clauses.append("(w.hanji LIKE ? OR w.definition LIKE ? OR w.tailo LIKE ?)")
-            params.extend([f"%{keyword}%", f"%{keyword}%", f"%{keyword}%"])
+            kw_tl = self.matcher.poj_to_tailo(keyword)
+            if kw_tl and kw_tl != keyword:
+                where_clauses.append("(w.hanji LIKE ? OR w.definition LIKE ? OR w.tailo LIKE ? OR w.tailo LIKE ?)")
+                params.extend([f"%{keyword}%", f"%{keyword}%", f"%{keyword}%", f"%{kw_tl}%"])
+            else:
+                where_clauses.append("(w.hanji LIKE ? OR w.definition LIKE ? OR w.tailo LIKE ?)")
+                params.extend([f"%{keyword}%", f"%{keyword}%", f"%{keyword}%"])
             
         where_sql = " AND ".join(where_clauses)
         
@@ -1525,7 +1540,7 @@ class RhymeService:
         fallback_group = ""
         # 若指定了精確子韻母 (如 ann) 與特定條件後無完全相同子韻母之詞，自動展開其所屬 13 大通押部 (如 OPEN_A)
         if total_count == 0 and rhyme:
-            clean_rh = rhyme.strip().lower()
+            clean_rh = self.matcher.normalize_rhyme_to_tl(rhyme)
             parent_grp = self.matcher.variant_to_group.get(clean_rh, "")
             if parent_grp:
                 # 重建把 w.last_rhyme = ? 替換為 w.rhyme_group = parent_grp 的條件
@@ -1618,7 +1633,7 @@ class RhymeService:
         cat_where = []
         parent_group = ""
         if rhyme:
-            clean_rh = rhyme.strip().lower()
+            clean_rh = self.matcher.normalize_rhyme_to_tl(rhyme)
             cat_where.append("w.last_rhyme = ?")
             cat_params.append(clean_rh)
             parent_group = self.matcher.variant_to_group.get(clean_rh, "")
@@ -2296,17 +2311,31 @@ class RhymeService:
             top_k=16
         )
 
-        # 2. 句尾字替換推薦列表 (嚴格對齊字數)
+        # 2. 句尾字替換推薦列表 (嚴格對齊字數，支援漢字與羅馬字白話字/台羅句尾)
         word_replacement_lines = []
+        roman_tail_re = re.compile(r'([a-zA-ZÀ-ɏḀ-ỿ̀-ͯⁿ·•0-9]+(?:[-\s]+[a-zA-ZÀ-ɏḀ-ỿ̀-ͯⁿ·•0-9]+)*)$')
+        has_hanji_in_cur = bool(re.search(r'[一-鿿]', clean_cur))
         for w in word_suggestions:
             hanji = w["hanji"]
             w_len = len(hanji)
-            # 安全對齊字數：替換掉原句末尾等長之字元
-            if len(clean_cur) >= w_len:
+            m_tail = roman_tail_re.search(clean_cur)
+            if m_tail:
+                tail_str = m_tail.group(1)
+                syls = re.split(r'[-\s]+', tail_str)
+                prefix = clean_cur[:m_tail.start()]
+                if len(syls) > w_len:
+                    kept_syls = "-".join(syls[:-w_len]) + "-"
+                else:
+                    kept_syls = ""
+                rep_token = hanji if has_hanji_in_cur else f"{w['tailo']} ({hanji})"
+                fixed_preview = prefix + kept_syls + rep_token
+            elif len(clean_cur) >= w_len:
                 fixed_preview = clean_cur[:-w_len] + hanji
             else:
                 fixed_preview = hanji
-            char_tag = f"[{len(fixed_preview)}字]"
+            an_fix = self.analyze_single_line(re.sub(r'\s*\([^)]*\)$', '', fixed_preview))
+            syl_cnt = an_fix.get("syllable_count") or len(fixed_preview)
+            char_tag = f"[{syl_cnt}字]"
             word_replacement_lines.append({
                 "suggested_line": fixed_preview,
                 "replaced_word": hanji,
@@ -2315,7 +2344,7 @@ class RhymeService:
                 "is_recommended_tone": w.get("is_recommended_tone", False),
                 "tone_badge_text": w.get("tone_badge_text", ""),
                 "tone_badge_type": w.get("tone_badge_type", "neutral"),
-                "char_count": len(fixed_preview),
+                "char_count": syl_cnt,
                 "char_tag": char_tag,
                 "pos": w["pos"],
                 "definition": w["definition"],

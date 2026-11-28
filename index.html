@@ -71,15 +71,31 @@
         </div>
       </div>
 
-      <!-- 右側動作按鈕 -->
-      <div class="flex items-center space-x-3">
+      <!-- 右側動作按鈕與拼音系統全局切換 -->
+      <div class="flex items-center space-x-2.5 flex-wrap">
+        <!-- 教育部台羅 (Tâi-lô) vs 傳統白話字 (POJ) 全局切換器 -->
+        <div class="flex items-center bg-slate-950/90 p-1 rounded-xl border border-taigi-500/60 shadow-inner">
+          <span class="text-[11px] text-taigi-300 font-medium px-2 hidden lg:inline">
+            <i class="fa-solid fa-language mr-1"></i>羅馬字系統：
+          </span>
+          <button id="btn-ortho-tailo" onclick="setOrthography('tailo')" class="px-2.5 py-1 text-xs rounded-lg font-bold transition bg-taigi-500 text-slate-950 shadow-xs" title="使用教育部臺灣閩南語羅馬字拼音方案 (ts/tsh, oo, -nn, ua/ue, ing/ik)">
+            教育部台羅 (Tâi-lô)
+          </button>
+          <button id="btn-ortho-poj" onclick="setOrthography('poj')" class="px-2.5 py-1 text-xs rounded-lg font-medium transition text-slate-300 hover:text-white" title="使用傳統教會白話字 Pe̍h-ōe-jī (ch/chh, o͘, -ⁿ, oa/oe, eng/ek)">
+            白話字 (POJ)
+          </button>
+          <button onclick="switchTab('guide')" class="px-1.5 py-1 text-xs text-amber-300 hover:text-amber-200 transition" title="查看教育部台羅與白話字(POJ)差異對照表">
+            <i class="fa-solid fa-circle-question"></i>
+          </button>
+        </div>
+
         <button onclick="openApiKeyModal()" class="px-3 py-1.5 text-xs rounded-lg bg-slate-800/80 hover:bg-slate-700 border border-slate-600 text-slate-200 flex items-center gap-1.5 transition">
           <i class="fa-solid fa-key text-amber-400"></i>
-          <span>Gemini AI 設定</span>
+          <span class="hidden sm:inline">Gemini AI 設定</span>
         </button>
         <button onclick="exportLyrics()" class="px-3 py-1.5 text-xs rounded-lg bg-taigi-600 hover:bg-taigi-500 text-white font-medium flex items-center gap-1.5 transition shadow">
           <i class="fa-solid fa-download"></i>
-          <span>匯出歌詞</span>
+          <span class="hidden sm:inline">匯出歌詞</span>
         </button>
       </div>
 
@@ -157,7 +173,7 @@
           <div>
             <div class="text-xs text-slate-500 font-medium">有效句數 / 總行數</div>
             <div class="text-2xl font-bold text-slate-800" id="stat-lines-count">0 / 0</div>
-            <div class="text-xs text-slate-400">支援漢羅、全漢、全台羅</div>
+            <div class="text-xs text-slate-400" id="stat-ortho-mode-label">支援全漢、白話字(POJ)、台羅、漢羅</div>
           </div>
         </div>
       </div>
@@ -178,6 +194,10 @@
               <span class="text-xs text-slate-400">載入範例：</span>
               <select id="sample-selector" onchange="loadSampleLyrics(this.value)" class="text-xs bg-slate-50 border border-slate-300 rounded-lg px-2 py-1 text-slate-700 focus:outline-none focus:ring-1 focus:ring-taigi-500">
                 <option value="empty" selected>-- 自由創作 (空白) --</option>
+                <optgroup label="🔤 白話字 (POJ) / 教育部台羅 (Tâi-lô) 示範">
+                  <option value="poj_demo">《正月迎春四句聯》（全羅馬字・支援白話字⇄台羅一鍵切換）</option>
+                  <option value="hanlo_demo">《思念心情七字調》（漢羅合用・尾韻 chhun-hong / sim-koaⁿ）</option>
+                </optgroup>
                 <optgroup id="sample-group-kua" label="📖 歌仔冊參考寶庫">
                   <option value="kua_cai_excerpt">《最新十二碗菜歌》（精選前四葩・飲食風俗）</option>
                   <option value="kua_suat_moi">《雪梅思君七字調》（全本 4 葩・思念情感）</option>
@@ -193,7 +213,7 @@
           <!-- 編輯區文字框 -->
           <div class="relative flex-1 mt-3">
             <textarea id="lyrics-input" 
-                      placeholder="請在此輸入或貼上台語歌詞（支援全漢字、全台羅、或漢羅合用）...&#10;系統會即時檢測每句尾字韻腳、分析 13 大通押韻部並提示出韻行！"
+                      placeholder="請在此輸入或貼上台語歌詞（完整支援：全漢字、傳統白話字 POJ 如 chhun-hong / sim-koaⁿ / hóe-kim-ko͘、教育部台羅 Tâi-lô、或漢羅合用）...&#10;系統會即時檢測每句尾字韻腳、分析 13 大通押韻部並依上方選定之【教育部台羅 / 白話字】呈現！"
                       oninput="onLyricsChange()" 
                       class="w-full h-full p-4 font-serif text-lg leading-relaxed text-slate-800 bg-slate-50/50 border border-slate-200 rounded-xl resize-none focus:outline-none focus:ring-2 focus:ring-taigi-500 focus:bg-white transition"></textarea>
           </div>
@@ -659,12 +679,82 @@
     <!-- ========================================== -->
     <div id="tab-guide" class="tab-content hidden space-y-6">
 
+      <!-- 教育部台羅 (Tâi-lô) vs 傳統白話字 (Pe̍h-ōe-jī / POJ) 差異對照表 -->
+      <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="text-xl font-bold font-serif text-slate-900 flex items-center gap-2">
+              <i class="fa-solid fa-language text-taigi-600"></i>
+              教育部台羅 (Tâi-lô) 與 傳統白話字 (Pe̍h-ōe-jī / POJ) 核心差異對照表
+            </h2>
+            <p class="text-xs text-slate-500 mt-1">
+              點擊頁面最上方導覽列的「教育部台羅 (Tâi-lô) ⇄ 白話字 (POJ)」按鈕，全站所有檢測報告、韻腳標籤、辭典詞卡將即時同步轉換！
+            </p>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                <th class="py-2.5 px-3 font-bold">差異項目</th>
+                <th class="py-2.5 px-3 font-bold text-taigi-800 bg-taigi-50/60">教育部台羅拼音 (Tâi-lô)</th>
+                <th class="py-2.5 px-3 font-bold text-indigo-800 bg-indigo-50/60">傳統白話字 (Pe̍h-ōe-jī / POJ)</th>
+                <th class="py-2.5 px-3 font-bold">音韻說明與詞例對照</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-200 text-slate-700">
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-3 font-bold">1. 齒齦塞擦聲母</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">ts / tsh</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">ch / chh</td>
+                <td class="py-2.5 px-3">台羅依國際音標統一為 <code>ts/tsh</code>；白話字不分空韻與否皆作 <code>ch/chh</code>。<br>例：春風 <code>tshun-hong</code> ⇄ <code>chhun-hong</code>、草蜢仔 <code>tsháu-meh-á</code> ⇄ <code>chháu-meh-á</code></td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-3 font-bold">2. 半開後圓唇元音</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">oo / ooh</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">o͘ / o͘h</td>
+                <td class="py-2.5 px-3">白話字於字母右上角加點 <code>o͘</code> (U+0358)；台羅改用雙字母 <code>oo</code>。<br>例：火金蛄 <code>hué-kim-koo</code> ⇄ <code>hóe-kim-ko͘</code>、烏魚 <code>oo-hî</code> ⇄ <code>o͘-hî</code></td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-3 font-bold">3. 鼻化韻尾標記</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">-nn / -nnh</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">-ⁿ / -hⁿ</td>
+                <td class="py-2.5 px-3">白話字以右上標 <code>ⁿ</code> 表示鼻化（入聲喉塞音置於 h 後作 <code>-hⁿ</code>）；台羅作 <code>-nn / -nnh</code>。<br>例：毋敢 <code>m̄-kánn</code> ⇄ <code>m̄-káⁿ</code>、心肝 <code>sim-kuann</code> ⇄ <code>sim-koaⁿ</code>、嚇 <code>hiannh</code> ⇄ <code>hiahⁿ</code></td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-3 font-bold">4. 合口介音 (u- vs o-)</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">ua / ue / uai / uan / uat</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">oa / oe / oai / oan / oat</td>
+                <td class="py-2.5 px-3">白話字在 a、e 前之合口介音寫作 <code>o-</code>（<code>oa, oe, oan, oat</code>）；台羅統一寫作 <code>u-</code>。<br>例：白話字 <code>pe̍h-uē-jī</code> ⇄ <code>pe̍h-ōe-jī</code>、尾蝶 <code>bué-ia̍h</code> ⇄ <code>bóe-ia̍h</code>、歡喜 <code>huann-hí</code> ⇄ <code>hoaⁿ-hí</code></td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-3 font-bold">5. 高前元音舌根韻尾</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">ing / ik</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">eng / ek</td>
+                <td class="py-2.5 px-3">白話字傳統拼作 <code>eng / ek</code>；台羅依實際元音高舌位拼作 <code>ing / ik</code>。<br>例：精神 <code>tsing-sîn</code> ⇄ <code>cheng-sîn</code>、竹田嬰 <code>tik-tshân-enn</code> ⇄ <code>tek-chhân-eⁿ</code></td>
+              </tr>
+              <tr class="hover:bg-slate-50">
+                <td class="py-2.5 px-3 font-bold">6. 複元音調號標示位置</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">uá, uánn, uē, ue̍h, uí</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">óa, óaⁿ, ōe, o̍eh, úi</td>
+                <td class="py-2.5 px-3">
+                  ・<code>oa / oaⁿ</code>（無塞音/鼻音韻尾時）：白話字調號標於 <b>o</b>（<code>óa, òaⁿ</code>），台羅標於 <b>a</b>（<code>uá, uànn</code>）。<br>
+                  ・<code>oe / oeh</code>：白話字調號標於 <b>o</b>（<code>óe, ōe, o̍eh</code>），台羅標於 <b>e</b>（<code>ué, uē, ue̍h</code>）。<br>
+                  ・<code>ui</code>：白話字調號標於前字 <b>u</b>（<code>chúi 水</code>），台羅標於後字 <b>i</b>（<code>tsuí 水</code>）。
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <div class="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
         <h2 class="text-xl font-bold font-serif text-slate-900 mb-2">台灣話十三大通押部體系解析</h2>
         <p class="text-sm text-slate-600 leading-relaxed">
           台語傳統歌謠（如褒歌、七字仔、歌仔戲）與現代台語流行歌曲在押韻時，具備獨特的音韻學特色：
-          <br>1. <b>介音通押</b>：主要元音相同即可通押，不論前置介音（-i- 或 -u-），如 <code>a, ia, ua</code> 屬同一部。
-          <br>2. <b>口鼻通押</b>：口音與鼻化韻通押，如 <code>a</code> 與 <code>ann</code> 互押。
+          <br>1. <b>介音通押</b>：主要元音相同即可通押，不論前置介音（-i- 或 -u-/-o-），如 <code id="guide-ex-1">a, ia, ua</code> 屬同一部。
+          <br>2. <b>口鼻通押</b>：口音與鼻化韻通押，如 <code>a</code> 與 <code id="guide-ex-2">ann</code> 互押。
           <br>3. <b>喉塞音歸入開尾</b>：喉塞音 <code>-h</code> 入聲韻短促，常與開尾韻互押。
           <br>4. <b>陽聲韻同尾通押</b>：雙唇鼻音 (-m)、齒齦鼻音 (-n)、軟腭鼻音 (-ng) 依元音性質歸納為三大陽聲部。
         </p>
@@ -943,6 +1033,28 @@
   <script>
     // 預設經典範例歌詞（改為歌仔冊參考寶庫唱本與周定邦格律）
     const SAMPLES = {
+      poj_demo: `[四句聯・全羅馬字押韻示範]
+Chiaⁿ-goe̍h sǹg lâi ngiâ chhun-hong
+Jī-lâng siong-ài chāi hoe-pâng
+Saⁿ-goe̍h thô-hoe móa soaⁿ-pông
+Sì-kùi chhun-thiⁿ lóng-chóng phang
+
+Poàⁿ-mî siūⁿ-khí thàng sim-koaⁿ
+Thang-gōa hō͘-siaⁿ lo̍h bô-soaⁿ
+Bāng kun chá-ji̍t hôe kò͘-lí
+Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
+
+      hanlo_demo: `[七字調・漢羅合用押韻示範]
+正月算來迎 chhun-hong
+兩人相愛在 hoe-pâng
+三月桃花滿山紅
+四季春天百花 phang
+
+半暝思念痛 sim-koaⁿ
+窗外雨聲落 bô-soaⁿ
+望君早日回故里
+雙人團圓入大廳`,
+
       // 歌仔冊參考寶庫精選範例
       kua_cai_excerpt: `[歌仔冊・最新十二碗菜歌（精選前四葩）]
 一塊圓桌排出去
@@ -1085,6 +1197,293 @@
       "言語": "💬", "時空": "🌌", "其他": "📦"
     };
 
+    // ==========================================
+    // 教育部台羅 (Tâi-lô) ⇄ 傳統白話字 (Pe̍h-ōe-jī / POJ) 雙向轉換引擎
+    // ==========================================
+    let currentOrthography = localStorage.getItem('taigi_orthography') || 'tailo'; // 'tailo' 或 'poj'
+    let lastFacetsCache = null;
+    let lastDictDataCache = null;
+    let lastSuggestionsData = null;
+
+    const JS_TONE_TO_COMB = {
+      2: '\u0301', 3: '\u0300', 5: '\u0302', 6: '\u030c',
+      7: '\u0304', 8: '\u030d', 9: '\u030b'
+    };
+    const JS_COMB_TO_TONE = {
+      '\u0301': 2, '\u0300': 3, '\u0302': 5, '\u030c': 6,
+      '\u0306': 6, '\u0304': 7, '\u030d': 8, '\u030b': 9
+    };
+    const JS_INITIALS = [
+      'tsh', 'chh', 'ts', 'ch', 'ph', 'th', 'kh', 'ng',
+      'p', 'b', 'm', 't', 'd', 'n', 'l', 'k', 'g', 'h', 's', 'j'
+    ];
+    const JS_VALID_TL_RHYMES = new Set([
+      "a", "ah", "ann", "annh", "ia", "iah", "iann", "iannh", "ua", "uah", "uann", "uannh",
+      "e", "eh", "enn", "ennh", "ue", "ueh", "uenn", "uennh",
+      "i", "ih", "inn", "innh",
+      "o", "oh", "oo", "ooh", "onn", "onnh", "io", "ioh", "ioo",
+      "u", "uh", "unnh",
+      "au", "auh", "aunn", "aunnh", "iau", "iauh", "iaunn", "iu", "iuh", "iunn",
+      "ai", "aih", "ainn", "uai", "uaih", "uainn", "uainnh", "ui", "uih", "uinn",
+      "an", "am", "ang", "ian", "iam", "iang", "uan", "uang",
+      "in", "im", "ing", "un", "en", "eng",
+      "ong", "om", "iong", "ng", "ngh", "m", "mh",
+      "at", "ap", "ak", "iat", "iap", "iak", "uat", "uak",
+      "it", "ip", "ik", "ut", "ek",
+      "ok", "op", "iok"
+    ]);
+
+    function normalizeRhymeToTl(rhyme) {
+      if (!rhyme) return '';
+      let r = rhyme.trim().toLowerCase();
+      r = r.replace(/h(?:ⁿ|\u207f)/g, 'nnh').replace(/ⁿ|\u207f/g, 'nn');
+      let decomp = r.normalize('NFD').replace(/o([\u0300-\u036f]*)[\u0358·•]/g, 'oo$1');
+      r = decomp.replace(/[\u0300-\u036f]/g, '');
+      if (r.endsWith('hnn')) r = r.slice(0, -3) + 'nnh';
+      if (r.startsWith('oa')) r = 'ua' + r.slice(2);
+      else if (r.startsWith('oe')) r = 'ue' + r.slice(2);
+      if (r === 'eng') r = 'ing';
+      else if (r === 'ek') r = 'ik';
+      else if (r === 'ou') r = 'oo';
+      return r;
+    }
+
+    function tlRhymeToPoj(rhyme) {
+      if (!rhyme) return '';
+      let r = normalizeRhymeToTl(rhyme);
+      if (r === 'ing') return 'eng';
+      if (r === 'ik') return 'ek';
+      if (r === 'oo') return 'o\u0358';
+      if (r === 'ooh') return 'o\u0358h';
+      if (r === 'ioo') return 'io\u0358';
+      if (r.startsWith('ua')) r = 'oa' + r.slice(2);
+      else if (r.startsWith('ue')) r = 'oe' + r.slice(2);
+      if (r.endsWith('nnh')) r = r.slice(0, -3) + 'h\u207f';
+      else if (r.endsWith('nn')) r = r.slice(0, -2) + '\u207f';
+      return r;
+    }
+
+    function parseTaigiSyllable(syllable) {
+      const raw = (syllable || '').trim();
+      if (!raw) return null;
+      const isTitle = raw[0] === raw[0].toUpperCase() && raw[0] !== raw[0].toLowerCase();
+      let s = raw.toLowerCase();
+      let tone = null;
+      if (/[1-9]$/.test(s)) {
+        tone = parseInt(s.slice(-1), 10);
+        s = s.slice(0, -1);
+      }
+      s = s.replace(/h(?:ⁿ|\u207f)/g, 'nnh').replace(/ⁿ|\u207f/g, 'nn');
+      let decomp = s.normalize('NFD').replace(/o([\u0300-\u036f]*)[\u0358·•]/g, 'oo$1');
+      let cleanChars = [];
+      for (const ch of decomp) {
+        if (JS_COMB_TO_TONE[ch] && tone === null) {
+          tone = JS_COMB_TO_TONE[ch];
+        }
+        if (!/[\u0300-\u036f]/.test(ch)) {
+          cleanChars.push(ch);
+        }
+      }
+      let cleanS = cleanChars.join('').replace(/[^a-z]/g, '');
+      if (!cleanS) return null;
+      if (tone === null) {
+        tone = /[ptkh]$/.test(cleanS) ? 4 : 1;
+      }
+      let matchedInit = '';
+      let rem = cleanS;
+      for (const init of JS_INITIALS) {
+        if (cleanS.startsWith(init)) {
+          if (cleanS === init && (init === 'm' || init === 'ng')) break;
+          if (cleanS === 'ngh' || cleanS === 'mh') break;
+          matchedInit = init;
+          rem = cleanS.slice(init.length);
+          break;
+        }
+      }
+      if (matchedInit === 'chh') matchedInit = 'tsh';
+      else if (matchedInit === 'ch') matchedInit = 'ts';
+      const tlRhyme = normalizeRhymeToTl(rem);
+      if (!JS_VALID_TL_RHYMES.has(tlRhyme)) return null;
+      return { init: matchedInit, tlRhyme, tone, isTitle };
+    }
+
+    function applyToneToPojRhyme(pojRhyme, tone) {
+      const comb = JS_TONE_TO_COMB[tone];
+      if (!pojRhyme || !comb) return pojRhyme;
+      if (pojRhyme.includes('o\u0358')) {
+        const idx = pojRhyme.indexOf('o\u0358');
+        const markedO = ('o' + comb).normalize('NFC') + '\u0358';
+        return pojRhyme.slice(0, idx) + markedO + pojRhyme.slice(idx + 2);
+      }
+      const core = pojRhyme.replace(/\u207f/g, '');
+      let targetIdx = -1;
+      if (core === 'oa' || core === 'oe' || core === 'oeh') targetIdx = pojRhyme.indexOf('o');
+      else if (core === 'ui' || core === 'uih') targetIdx = pojRhyme.indexOf('u');
+      else if (pojRhyme.includes('a')) targetIdx = pojRhyme.indexOf('a');
+      else if (pojRhyme.includes('e')) targetIdx = pojRhyme.indexOf('e');
+      else if (pojRhyme.includes('o')) targetIdx = pojRhyme.indexOf('o');
+      else if (pojRhyme.includes('iu')) targetIdx = pojRhyme.indexOf('u');
+      else if (pojRhyme.includes('u')) targetIdx = pojRhyme.indexOf('u');
+      else if (pojRhyme.includes('i')) targetIdx = pojRhyme.indexOf('i');
+      else if (pojRhyme.includes('ng')) targetIdx = pojRhyme.indexOf('n');
+      else if (pojRhyme.includes('m')) targetIdx = pojRhyme.indexOf('m');
+      if (targetIdx === -1) return pojRhyme;
+      const marked = (pojRhyme[targetIdx] + comb).normalize('NFC');
+      return pojRhyme.slice(0, targetIdx) + marked + pojRhyme.slice(targetIdx + 1);
+    }
+
+    function applyToneToTlRhyme(tlRhyme, tone) {
+      const comb = JS_TONE_TO_COMB[tone];
+      if (!tlRhyme || !comb) return tlRhyme;
+      let targetIdx = -1;
+      if (tlRhyme.includes('a')) targetIdx = tlRhyme.indexOf('a');
+      else if (tlRhyme.includes('oo')) targetIdx = tlRhyme.indexOf('oo');
+      else if (tlRhyme.includes('e')) targetIdx = tlRhyme.indexOf('e');
+      else if (tlRhyme.includes('o')) targetIdx = tlRhyme.indexOf('o');
+      else if (tlRhyme.includes('iu')) targetIdx = tlRhyme.indexOf('u');
+      else if (tlRhyme.includes('ui')) targetIdx = tlRhyme.indexOf('i');
+      else if (tlRhyme.includes('u')) targetIdx = tlRhyme.indexOf('u');
+      else if (tlRhyme.includes('i')) targetIdx = tlRhyme.indexOf('i');
+      else if (tlRhyme.includes('ng')) targetIdx = tlRhyme.indexOf('n');
+      else if (tlRhyme.includes('m')) targetIdx = tlRhyme.indexOf('m');
+      if (targetIdx === -1) return tlRhyme;
+      const marked = (tlRhyme[targetIdx] + comb).normalize('NFC');
+      return tlRhyme.slice(0, targetIdx) + marked + tlRhyme.slice(targetIdx + 1);
+    }
+
+    const JS_ROMAN_TOKEN_RE = /[a-zA-Z\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f\u207f·•]+[0-9]?/g;
+
+    function tailoToPoj(text) {
+      if (!text) return '';
+      return String(text).replace(JS_ROMAN_TOKEN_RE, (token) => {
+        const parsed = parseTaigiSyllable(token);
+        if (!parsed) return token;
+        const pojInit = parsed.init === 'tsh' ? 'chh' : (parsed.init === 'ts' ? 'ch' : parsed.init);
+        const pojRhyme = applyToneToPojRhyme(tlRhymeToPoj(parsed.tlRhyme), parsed.tone);
+        let res = pojInit + pojRhyme;
+        if (parsed.isTitle && res) res = res[0].toUpperCase() + res.slice(1);
+        return res;
+      });
+    }
+
+    function pojToTailo(text) {
+      if (!text) return '';
+      return String(text).replace(JS_ROMAN_TOKEN_RE, (token) => {
+        const parsed = parseTaigiSyllable(token);
+        if (!parsed) return token;
+        const tlRhyme = applyToneToTlRhyme(parsed.tlRhyme, parsed.tone);
+        let res = parsed.init + tlRhyme;
+        if (parsed.isTitle && res) res = res[0].toUpperCase() + res.slice(1);
+        return res;
+      });
+    }
+
+    function formatRoman(text) {
+      if (!text) return '';
+      return currentOrthography === 'poj' ? tailoToPoj(text) : pojToTailo(text);
+    }
+
+    function formatRhyme(rhyme) {
+      if (!rhyme) return '';
+      return currentOrthography === 'poj' ? tlRhymeToPoj(rhyme) : normalizeRhymeToTl(rhyme);
+    }
+
+    function updateRhymeSelectDropdowns() {
+      const select = document.getElementById('assistant-target-rhyme');
+      if (select && Object.keys(rhymeGroupsData).length > 0) {
+        const curVal = select.value;
+        select.innerHTML = '';
+        for (const [gid, info] of Object.entries(rhymeGroupsData)) {
+          const opt = document.createElement('option');
+          opt.value = gid;
+          const vPreview = (info.variants || []).slice(0, 4).map(v => formatRhyme(v)).join(', ');
+          opt.textContent = `${gid} - ${info.description} (${vPreview}...)`;
+          select.appendChild(opt);
+        }
+        if (curVal) select.value = curVal;
+      }
+
+      const kuaRhymeSelect = document.getElementById('kua-filter-rhyme');
+      if (kuaRhymeSelect && Object.keys(rhymeGroupsData).length > 0) {
+        const curVal = kuaRhymeSelect.value;
+        kuaRhymeSelect.innerHTML = '<option value="">全部韻部</option>';
+        for (const [gid, info] of Object.entries(rhymeGroupsData)) {
+          const opt = document.createElement('option');
+          opt.value = gid;
+          const vPreview = (info.variants || []).slice(0, 3).map(v => formatRhyme(v)).join(',');
+          opt.textContent = `${gid} (${vPreview}...)`;
+          kuaRhymeSelect.appendChild(opt);
+        }
+        if (curVal) kuaRhymeSelect.value = curVal;
+      }
+    }
+
+    function setOrthography(mode, convertEditor = true) {
+      currentOrthography = (mode === 'poj') ? 'poj' : 'tailo';
+      localStorage.setItem('taigi_orthography', currentOrthography);
+
+      const btnTl = document.getElementById('btn-ortho-tailo');
+      const btnPoj = document.getElementById('btn-ortho-poj');
+      if (btnTl && btnPoj) {
+        if (currentOrthography === 'tailo') {
+          btnTl.className = "px-2.5 py-1 text-xs rounded-lg font-bold transition bg-taigi-500 text-slate-950 shadow-xs";
+          btnPoj.className = "px-2.5 py-1 text-xs rounded-lg font-medium transition text-slate-300 hover:text-white";
+        } else {
+          btnPoj.className = "px-2.5 py-1 text-xs rounded-lg font-bold transition bg-amber-400 text-slate-950 shadow-xs";
+          btnTl.className = "px-2.5 py-1 text-xs rounded-lg font-medium transition text-slate-300 hover:text-white";
+        }
+      }
+
+      const ex1 = document.getElementById('guide-ex-1');
+      const ex2 = document.getElementById('guide-ex-2');
+      if (ex1) ex1.textContent = currentOrthography === 'poj' ? 'a, ia, oa' : 'a, ia, ua';
+      if (ex2) ex2.textContent = currentOrthography === 'poj' ? 'aⁿ' : 'ann';
+
+      const statLabel = document.getElementById('stat-ortho-mode-label');
+      if (statLabel) {
+        statLabel.textContent = currentOrthography === 'poj'
+          ? '目前顯示：傳統白話字 (Pe̍h-ōe-jī)'
+          : '目前顯示：教育部台羅 (Tâi-lô)';
+      }
+
+      // 若編輯器內含有羅馬字歌詞，同步轉換為當前選定的羅馬字系統
+      if (convertEditor) {
+        const textarea = document.getElementById('lyrics-input');
+        if (textarea && textarea.value && /[a-zA-Z]/.test(textarea.value)) {
+          const converted = formatRoman(textarea.value);
+          if (converted !== textarea.value) {
+            textarea.value = converted;
+            onLyricsChange();
+          }
+        }
+      }
+
+      // 立即重新渲染全站所有元件
+      updateRhymeSelectDropdowns();
+      if (currentAnalysis) {
+        renderAnalysisStats(currentAnalysis);
+        renderStanzaTrafficLights(currentAnalysis.stanzas);
+        renderLinesAnalysis(currentAnalysis.lines);
+      }
+      if (lastSuggestionsData) {
+        renderSuggestions(lastSuggestionsData);
+      }
+      if (lastFacetsCache) {
+        renderDictCategoryTags(lastFacetsCache.categories || []);
+        renderDictRhymeTagsWithFacets(lastFacetsCache.rhyme_groups || []);
+        renderDictSubRhymeTags(lastFacetsCache.sub_rhymes || []);
+        renderActiveFilterChips();
+      }
+      if (lastDictDataCache) {
+        renderDictWordsGrid(lastDictDataCache);
+        renderStudioQuickWords(lastDictDataCache);
+      }
+      renderGuideGrid();
+      if (currentKuaDocData) {
+        renderKuaDocStanzas(currentKuaDocData);
+      }
+    }
+
     // 歌仔冊文庫狀態變數
     let currentKuaDocId = null;
     let selectedKuaTheme = "";
@@ -1104,8 +1503,9 @@
       // 檢查後端環境設定
       checkConfigStatus();
 
-      // 載入 13 大通押部設定
+      // 載入 13 大通押部設定與羅馬字系統狀態
       await loadRhymeGroups();
+      setOrthography(currentOrthography, false);
 
       // 依使用者需求：打開後填寫處預設保持空白，不要有字
       document.getElementById('lyrics-input').value = '';
@@ -1197,7 +1597,8 @@
 
       // 1. 若為靜態預載歌仔冊唱本或格律示範
       if (SAMPLES[key]) {
-        document.getElementById('lyrics-input').value = SAMPLES[key];
+        const rawSample = SAMPLES[key];
+        document.getElementById('lyrics-input').value = /[a-zA-Z]/.test(rawSample) ? formatRoman(rawSample) : rawSample;
         onLyricsChange();
         return;
       }
@@ -1516,8 +1917,10 @@
                 ${roleBadge}
               </div>
               <div class="text-xs text-slate-500 flex items-center flex-wrap gap-2 mt-1">
-                <span>尾字: <b>${l.end_char}</b></span>
-                <span class="font-mono text-slate-400">(${l.end_tailo})</span>
+                ${l.syllable_count ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">${l.syllable_count}音節</span>` : ''}
+                <span>尾字: <b>${formatRoman(l.end_char)}</b></span>
+                <span class="font-mono text-taigi-700 font-semibold">(${formatRoman(l.end_tailo)})</span>
+                ${l.rhyme ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono font-medium">${formatRhyme(l.rhyme)} 韻</span>` : ''}
                 ${toneBadge}
               </div>
             </div>
@@ -1726,6 +2129,7 @@
 
     // 渲染 AI 換詞換句面板
     function renderSuggestions(data) {
+      lastSuggestionsData = data;
       // 1. 尾字換詞與整句改寫清單
       const wordList = document.getElementById('word-suggestions-list');
       wordList.innerHTML = '';
@@ -1771,22 +2175,22 @@
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono font-bold border border-slate-200">${charBadge}</span>
                 <span class="text-lg font-serif font-bold text-slate-900">${item.replaced_word}</span>
-                <span class="text-xs font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">${item.tailo}</span>
+                <span class="text-xs font-mono text-taigi-700 font-semibold bg-white px-2 py-0.5 rounded border border-slate-200">${formatRoman(item.tailo)}</span>
                 ${item.pos ? `<span class="text-[11px] text-taigi-700 bg-taigi-50 px-1.5 py-0.5 rounded border border-taigi-200">${item.pos}</span>` : ''}
                 ${badgeHtml}
               </div>
-              <button onclick="applySuggestedLine('${escapeQuote(item.suggested_line)}')" class="px-2.5 py-1 bg-taigi-600 hover:bg-taigi-500 text-white text-xs font-medium rounded-lg transition shadow-sm flex items-center gap-1">
+              <button onclick="applySuggestedLine('${escapeQuote(formatRoman(item.suggested_line))}')" class="px-2.5 py-1 bg-taigi-600 hover:bg-taigi-500 text-white text-xs font-medium rounded-lg transition shadow-sm flex items-center gap-1">
                 <i class="fa-solid fa-check"></i> 套用改寫
               </button>
             </div>
             
             <div class="text-xs text-slate-700 bg-white p-2.5 rounded-lg border border-slate-200/80 shadow-2xs">
               <span class="text-slate-400 font-sans">整句改寫預覽：</span>
-              <span class="font-serif font-bold text-slate-900 text-sm tracking-wide">${item.suggested_line}</span>
+              <span class="font-serif font-bold text-slate-900 text-sm tracking-wide">${formatRoman(item.suggested_line)}</span>
             </div>
 
             <div class="text-[11px] text-slate-600 bg-amber-50/50 p-2 rounded-lg border border-amber-100/60 leading-normal">
-              <i class="fa-solid fa-feather mr-1 text-amber-500"></i>${item.reason || item.definition || '契合歌詞情境之押韻改寫'}
+              <i class="fa-solid fa-feather mr-1 text-amber-500"></i>${formatRoman(item.reason || item.definition || '契合歌詞情境之押韻改寫')}
             </div>
           `;
           wordList.appendChild(div);
@@ -1917,7 +2321,7 @@
                   </div>
                   <div class="flex items-center gap-1.5 text-[11px]">
                     <span class="text-slate-600 font-serif"><b>${ln.end_char}</b></span>
-                    <span class="font-mono text-slate-400 text-[10px]">(${ln.end_tailo})</span>
+                    <span class="font-mono text-slate-500 text-[10px]">(${formatRoman(ln.end_tailo)})</span>
                     ${toneBadge}
                     <span class="px-1.5 py-0.2 text-[10px] rounded border font-medium ${rhymeCls}">${ln.rhyme_group}</span>
                     <button onclick="insertKuaLineToLyrics('${escapeQuote(ln.line_text)}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-medium transition" title="引用此句至歌詞">
@@ -2065,6 +2469,7 @@
 
         const res = await fetch(`/api/categories?${params.toString()}`);
         const data = await res.json();
+        lastFacetsCache = data;
         
         renderDictCategoryTags(data.categories || []);
         renderDictRhymeTagsWithFacets(data.rhyme_groups || []);
@@ -2141,7 +2546,7 @@
       rhymeGroups.forEach(rg => {
         const btn = document.createElement('button');
         const isSelected = selectedRhymeGroupFilter === rg.group_id;
-        const variants = (rg.variants || []).slice(0, 3).join(',');
+        const variants = (rg.variants || []).slice(0, 3).map(v => formatRhyme(v)).join(',');
         const countText = rg.count !== undefined ? rg.count : 0;
 
         let styleClass = '';
@@ -2192,7 +2597,7 @@
         }
 
         btn.className = `px-2.5 py-1 rounded-lg text-xs font-medium border transition flex items-center gap-1 ${styleClass}`;
-        btn.innerHTML = `<span>${rh.rhyme} 韻</span><span class="text-[10px] px-1 rounded ${isSelected ? 'bg-indigo-700 text-white' : 'bg-slate-200 text-slate-600'}">${countText}</span>`;
+        btn.innerHTML = `<span>${formatRhyme(rh.rhyme)} 韻</span><span class="text-[10px] px-1 rounded ${isSelected ? 'bg-indigo-700 text-white' : 'bg-slate-200 text-slate-600'}">${countText}</span>`;
         btn.onclick = () => toggleSubRhymeFilter(rh.rhyme);
         container.appendChild(btn);
       });
@@ -2247,7 +2652,7 @@
       if (selectedSubRhymeFilter) {
         const chip = document.createElement('span');
         chip.className = 'px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-300 font-medium flex items-center gap-1 cursor-pointer';
-        chip.innerHTML = `🔤 ${selectedSubRhymeFilter} 韻 <i class="fa-solid fa-xmark text-[10px]"></i>`;
+        chip.innerHTML = `🔤 ${formatRhyme(selectedSubRhymeFilter)} 韻 <i class="fa-solid fa-xmark text-[10px]"></i>`;
         chip.onclick = () => toggleSubRhymeFilter('');
         chipsContainer.appendChild(chip);
       }
@@ -2315,102 +2720,114 @@
       try {
         const res = await fetch(`/api/dictionary?${params.toString()}`);
         const data = await res.json();
+        lastDictDataCache = data;
         
         renderStudioQuickWords(data);
-        document.getElementById('dict-total-count').textContent = data.total;
-        document.getElementById('dict-current-page').textContent = Math.floor(currentDictOffset / dictLimit) + 1;
-
-        document.getElementById('dict-btn-prev').disabled = currentDictOffset === 0;
-        document.getElementById('dict-btn-next').disabled = currentDictOffset + dictLimit >= data.total;
-
-        container.innerHTML = '';
-        if (data.words.length === 0) {
-          container.innerHTML = `<div class="col-span-full text-center text-slate-400 py-12">查無符合條件的台語詞目</div>`;
-          return;
-        }
-
-        if (data.is_fallback_group) {
-          const fbBanner = document.createElement('div');
-          fbBanner.className = 'col-span-full bg-teal-50 border border-teal-200 text-teal-800 px-4 py-2.5 rounded-xl text-xs flex items-center justify-between shadow-xs';
-          fbBanner.innerHTML = `
-            <span>
-              <i class="fa-solid fa-circle-info text-teal-600 mr-1.5"></i>
-              此分類下無嚴格「<b>-${data.strict_rhyme}</b>」尾音詞目，已自動為您展開同韻部【<b>${data.fallback_group} 通押</b>】詞目（共 <b>${data.total}</b> 筆），唸歌寫詞可直接通押入韻！
-            </span>
-          `;
-          container.appendChild(fbBanner);
-        }
-
-        data.words.forEach(w => {
-          const card = document.createElement('div');
-          const groupClass = `badge-${w.rhyme_group || 'none'}`;
-          
-          let toneBadge = '';
-          if (w.tone) {
-            if (w.tone === 1 || w.tone === 5) {
-              toneBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold" title="最優合律聲調">🌟 ${w.tone}調</span>`;
-            } else if (w.tone === 7 || w.tone === 8) {
-              toneBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium" title="合格聲調">${w.tone}調</span>`;
-            } else {
-              toneBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-50 text-slate-500 border border-slate-200">${w.tone}調</span>`;
-            }
-          }
-
-          // 子韻母標籤
-          const rhymeBadge = w.last_rhyme ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono font-medium">${w.last_rhyme} 韻</span>` : '';
-
-          // 分類標籤
-          let categoryBadges = '';
-          if (w.categories) {
-            const catList = w.categories.split(/[、,]/).map(c => c.trim()).filter(Boolean);
-            categoryBadges = catList.slice(0, 3).map(c => {
-              const icon = DICT_CATEGORY_ICONS[c] || '🏷️';
-              return `<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">${icon} ${c}</span>`;
-            }).join(' ');
-          }
-
-          card.className = "bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-taigi-500 hover:shadow-md transition flex flex-col justify-between";
-          card.innerHTML = `
-            <div>
-              <div class="flex items-start justify-between gap-2">
-                <div>
-                  <h4 class="text-xl font-serif font-bold text-slate-900">${w.hanji}</h4>
-                  <div class="text-xs font-mono text-slate-500 mt-0.5">${w.tailo}</div>
-                </div>
-                <div class="flex flex-col items-end gap-1">
-                  <div class="flex items-center gap-1">
-                    <span class="px-2 py-0.5 rounded text-[11px] border font-medium ${groupClass}">${w.rhyme_group}</span>
-                    ${rhymeBadge}
-                  </div>
-                  ${toneBadge}
-                </div>
-              </div>
-
-              <div class="flex flex-wrap items-center gap-1.5 mt-2">
-                ${categoryBadges}
-                ${w.pos ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-taigi-50 text-taigi-700 border border-taigi-200 font-medium">${w.pos}</span>` : ''}
-              </div>
-
-              <div class="text-xs text-slate-600 mt-2 leading-relaxed line-clamp-3">
-                ${w.definition || '（無釋義）'}
-              </div>
-            </div>
-
-            <div class="pt-3 border-t border-slate-100 mt-3 flex justify-between items-center text-xs">
-              <button onclick="copyToClipboard('${w.hanji}')" class="text-slate-400 hover:text-slate-600 transition flex items-center gap-1">
-                <i class="fa-regular fa-copy"></i> 複製詞彙
-              </button>
-              <button onclick="insertWordIntoLyrics('${w.hanji}')" class="px-2.5 py-1 bg-taigi-50 hover:bg-taigi-100 text-taigi-800 border border-taigi-200 rounded font-medium transition flex items-center gap-1">
-                <i class="fa-solid fa-plus"></i> 加進歌詞
-              </button>
-            </div>
-          `;
-          container.appendChild(card);
-        });
+        renderDictWordsGrid(data);
 
       } catch (err) {
         console.error('查詢辭典失敗:', err);
       }
+    }
+
+    function renderDictWordsGrid(data) {
+      const container = document.getElementById('dict-results-container');
+      if (!container || !data) return;
+
+      document.getElementById('dict-total-count').textContent = data.total;
+      document.getElementById('dict-current-page').textContent = Math.floor(currentDictOffset / dictLimit) + 1;
+      document.getElementById('dict-btn-prev').disabled = currentDictOffset === 0;
+      document.getElementById('dict-btn-next').disabled = currentDictOffset + dictLimit >= data.total;
+
+      container.innerHTML = '';
+      if (!data.words || data.words.length === 0) {
+        container.innerHTML = `<div class="col-span-full text-center text-slate-400 py-12">查無符合條件的台語詞目</div>`;
+        return;
+      }
+
+      if (data.is_fallback_group) {
+        const fbBanner = document.createElement('div');
+        fbBanner.className = 'col-span-full bg-teal-50 border border-teal-200 text-teal-800 px-4 py-2.5 rounded-xl text-xs flex items-center justify-between shadow-xs';
+        fbBanner.innerHTML = `
+          <span>
+            <i class="fa-solid fa-circle-info text-teal-600 mr-1.5"></i>
+            此分類下無嚴格「<b>-${formatRhyme(data.strict_rhyme)}</b>」尾音詞目，已自動為您展開同韻部【<b>${data.fallback_group} 通押</b>】詞目（共 <b>${data.total}</b> 筆），唸歌寫詞可直接通押入韻！
+          </span>
+        `;
+        container.appendChild(fbBanner);
+      }
+
+      const orthoTag = currentOrthography === 'poj' ? 'POJ' : '台羅';
+
+      data.words.forEach(w => {
+        const card = document.createElement('div');
+        const groupClass = `badge-${w.rhyme_group || 'none'}`;
+        
+        let toneBadge = '';
+        if (w.tone) {
+          if (w.tone === 1 || w.tone === 5) {
+            toneBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold" title="最優合律聲調">🌟 ${w.tone}調</span>`;
+          } else if (w.tone === 7 || w.tone === 8) {
+            toneBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium" title="合格聲調">${w.tone}調</span>`;
+          } else {
+            toneBadge = `<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-50 text-slate-500 border border-slate-200">${w.tone}調</span>`;
+          }
+        }
+
+        const rhymeBadge = w.last_rhyme ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-mono font-medium">${formatRhyme(w.last_rhyme)} 韻</span>` : '';
+
+        let categoryBadges = '';
+        if (w.categories) {
+          const catList = w.categories.split(/[、,]/).map(c => c.trim()).filter(Boolean);
+          categoryBadges = catList.slice(0, 3).map(c => {
+            const icon = DICT_CATEGORY_ICONS[c] || '🏷️';
+            return `<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">${icon} ${c}</span>`;
+          }).join(' ');
+        }
+
+        const displayRoman = formatRoman(w.tailo);
+
+        card.className = "bg-white p-4 rounded-xl border border-slate-200 shadow-sm hover:border-taigi-500 hover:shadow-md transition flex flex-col justify-between";
+        card.innerHTML = `
+          <div>
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h4 class="text-xl font-serif font-bold text-slate-900">${w.hanji}</h4>
+                <div class="text-xs font-mono text-taigi-700 font-semibold mt-0.5 flex items-center gap-1.5">
+                  <span>${displayRoman}</span>
+                  <span class="text-[9px] px-1 py-0.2 rounded bg-slate-100 text-slate-500 font-sans font-normal">${orthoTag}</span>
+                </div>
+              </div>
+              <div class="flex flex-col items-end gap-1">
+                <div class="flex items-center gap-1">
+                  <span class="px-2 py-0.5 rounded text-[11px] border font-medium ${groupClass}">${w.rhyme_group}</span>
+                  ${rhymeBadge}
+                </div>
+                ${toneBadge}
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-1.5 mt-2">
+              ${categoryBadges}
+              ${w.pos ? `<span class="text-[10px] px-1.5 py-0.2 rounded bg-taigi-50 text-taigi-700 border border-taigi-200 font-medium">${w.pos}</span>` : ''}
+            </div>
+
+            <div class="text-xs text-slate-600 mt-2 leading-relaxed line-clamp-3">
+              ${formatRoman(w.definition || '（無釋義）')}
+            </div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100 mt-3 flex justify-between items-center text-xs">
+            <button onclick="copyToClipboard('${w.hanji}')" class="text-slate-400 hover:text-slate-600 transition flex items-center gap-1">
+              <i class="fa-regular fa-copy"></i> 複製詞彙
+            </button>
+            <button onclick="insertWordIntoLyrics('${w.hanji}')" class="px-2.5 py-1 bg-taigi-50 hover:bg-taigi-100 text-taigi-800 border border-taigi-200 rounded font-medium transition flex items-center gap-1">
+              <i class="fa-solid fa-plus"></i> 加進歌詞
+            </button>
+          </div>
+        `;
+        container.appendChild(card);
+      });
     }
 
     function prevDictPage() {
@@ -2439,7 +2856,7 @@
         const parts = [];
         if (selectedCategoryFilter) parts.push(`【${DICT_CATEGORY_ICONS[selectedCategoryFilter] || ''}${selectedCategoryFilter}】`);
         if (selectedRhymeGroupFilter) parts.push(`【${selectedRhymeGroupFilter}】`);
-        if (selectedSubRhymeFilter) parts.push(`【${selectedSubRhymeFilter} 韻】`);
+        if (selectedSubRhymeFilter) parts.push(`【${formatRhyme(selectedSubRhymeFilter)} 韻】`);
         const filterDesc = parts.length > 0 ? parts.join(' + ') : '全部領域';
         const fbNote = data.is_fallback_group ? ` <span class="text-teal-700 font-normal">（已自動展開 ${data.fallback_group} 同部通押）</span>` : '';
         titleEl.innerHTML = `<i class="fa-solid fa-sparkles text-amber-500 mr-1"></i>${filterDesc} 匹配詞目（共 ${data.total} 筆，點擊詞彙直接加進歌詞）${fbNote}：`;
@@ -2462,14 +2879,15 @@
         const catFirst = (w.categories || '').split(/[、,]/)[0] || '';
         const catIcon = DICT_CATEGORY_ICONS[catFirst] || '';
         btn.className = `px-2.5 py-1.5 rounded-xl text-xs bg-white hover:bg-taigi-50 border ${isOptTone ? 'border-emerald-200 hover:border-emerald-400' : 'border-slate-200 hover:border-taigi-400'} shadow-2xs transition flex items-center gap-1.5 group`;
-        btn.title = `${w.hanji} (${w.tailo}) [${w.rhyme_group} / ${w.last_rhyme}韻]
+        btn.title = `${w.hanji} (${formatRoman(w.tailo)}) [${w.rhyme_group} / ${formatRhyme(w.last_rhyme)}韻]
 分類：${w.categories || ''}
-釋義：${w.definition || ''}
+釋義：${formatRoman(w.definition || '')}
 （點擊直接插入歌詞編輯器）`;
         btn.innerHTML = `
           <span class="text-[11px]">${catIcon}</span>
           <span class="font-serif font-bold text-slate-900 text-sm group-hover:text-taigi-700">${w.hanji}</span>
-          <span class="font-mono text-[10px] text-slate-400">${w.last_rhyme || ''}</span>
+          <span class="font-mono text-[10px] text-taigi-700">${formatRoman(w.tailo)}</span>
+          <span class="font-mono text-[10px] text-slate-400">[${formatRhyme(w.last_rhyme || '')}]</span>
           ${toneTag ? `<span class="text-[10px] px-1 rounded ${isOptTone ? 'bg-emerald-50 text-emerald-700 font-semibold' : 'bg-slate-100 text-slate-500'}">${toneTag}</span>` : ''}
         `;
         btn.onclick = () => insertWordIntoLyrics(w.hanji);
@@ -2506,7 +2924,7 @@
             <div class="mt-3">
               <div class="text-xs text-slate-400 mb-1.5">包含韻母（點擊韻母可反查詞彙）：</div>
               <div class="flex flex-wrap gap-1">
-                ${(info.variants || []).map(v => `<button onclick="filterDictBySubRhyme('${gid}', '${v}')" class="px-2 py-0.5 text-xs font-mono rounded bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 text-slate-700 border border-slate-200 transition">${v}</button>`).join('')}
+                ${(info.variants || []).map(v => `<button onclick="filterDictBySubRhyme('${gid}', '${v}')" class="px-2 py-0.5 text-xs font-mono rounded bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 text-slate-700 border border-slate-200 transition">${formatRhyme(v)}</button>`).join('')}
               </div>
             </div>
           </div>
@@ -2799,7 +3217,18 @@
         const res = await fetch(`/api/kua_a_tsheh/${docId}`);
         const data = await res.json();
         currentKuaDocData = data;
+        renderKuaDocStanzas(data);
+      } catch (err) {
+        console.error('取得歌仔冊詳情失敗:', err);
+        if (stanzasContainer) {
+          stanzasContainer.innerHTML = `<div class="text-center text-rose-500 py-12 text-sm">載入篇章失敗: ${err.message}</div>`;
+        }
+      }
+    }
 
+    function renderKuaDocStanzas(data) {
+      const stanzasContainer = document.getElementById('kua-stanzas-container');
+      try {
         // 更新右側表頭資訊
         const themeEl = document.getElementById('kua-detail-theme');
         const authorEl = document.getElementById('kua-detail-author');
@@ -2884,7 +3313,7 @@
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
                   <span class="text-xs text-slate-600 font-serif">尾字: <b>${ln.end_char}</b></span>
-                  <span class="font-mono text-slate-400 text-xs">(${ln.end_tailo})</span>
+                  <span class="font-mono text-taigi-700 font-semibold text-xs">(${formatRoman(ln.end_tailo)})</span>
                   ${toneBadge}
                   <span class="px-2 py-0.5 text-xs rounded border font-medium ${rhymeCls}">${ln.rhyme_group}</span>
                   <button onclick="insertKuaLineToLyrics('${escapeQuote(ln.line_text)}')" class="px-2 py-1 bg-taigi-50 hover:bg-taigi-100 text-taigi-800 border border-taigi-200 rounded text-xs font-medium transition" title="引用此句至歌詞編輯區">

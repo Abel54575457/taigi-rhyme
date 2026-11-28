@@ -1,6 +1,7 @@
 """
-台語押韻比對工具 (Taiwanese Rhyme Helper)
-支援台羅拼音 (Tai-lo) / 白話字 (POJ) 音節解析與十三部押韻歸類
+台語押韻比對與台羅(Tâi-lô) ⇄ 白話字(POJ) 雙向轉換核心工具 (Taiwanese Rhyme Helper)
+支援教育部臺灣閩南語羅馬字拼音方案 (Tâi-lô) 與傳統白話字 (Pe̍h-ōe-jī / POJ) 音節解析、
+五大拼寫差異與調號位置精準轉換、以及十三部押韻歸類
 """
 
 import json
@@ -38,10 +39,20 @@ DIACRITIC_TO_TONE = {
     '\u030b': 9,  # double acute (9聲)
 }
 
+TONE_TO_COMB = {
+    2: '\u0301',  # acute
+    3: '\u0300',  # grave
+    5: '\u0302',  # circumflex
+    6: '\u030c',  # caron
+    7: '\u0304',  # macron
+    8: '\u030d',  # vertical line above
+    9: '\u030b',  # double acute
+}
+
 # 台語聲母列表 (由長到短排序以優先匹配複合聲母)
 INITIALS = [
-    'tsh', 'chh',  # ㄘ
-    'ts', 'ch',    # ㄗ
+    'tsh', 'chh',  # ㄘ (台羅 tsh / 白話字 chh)
+    'ts', 'ch',    # ㄗ (台羅 ts / 白話字 ch)
     'ph',          # ㄆ
     'th',          # ㄊ
     'kh',          # ㄎ
@@ -52,6 +63,9 @@ INITIALS = [
     's', 'j'
 ]
 
+# 識別羅馬字音節的正則（涵蓋台羅與白話字所有預組字母、組合調號、鼻化上標 ⁿ、o͘ 右上點）
+ROMAN_SYLLABLE_RE = re.compile(r'[a-zA-Z\u00c0-\u024f\u1e00-\u1eff\u0300-\u036f\u207f·•]+[0-9]?')
+
 
 class TaiwaneseRhymeMatcher:
     def __init__(self, json_path: Optional[str] = None):
@@ -61,17 +75,80 @@ class TaiwaneseRhymeMatcher:
         with open(json_path, "r", encoding="utf-8") as f:
             self.rhyme_groups: Dict[str, Dict[str, Any]] = json.load(f)
         
-        # 建立 韻母 variant -> group_id 的快速反查索引
+        # 建立 韻母 variant -> group_id 的快速反查索引 (同時收錄台羅與白話字韻母)
         self.variant_to_group: Dict[str, str] = {}
         for group_id, info in self.rhyme_groups.items():
             for v in info.get("variants", []):
-                self.variant_to_group[v.lower()] = group_id
+                v_low = v.lower()
+                self.variant_to_group[v_low] = group_id
+                poj_v = self.tl_rhyme_to_poj(v_low)
+                self.variant_to_group[poj_v] = group_id
+
+    @staticmethod
+    def normalize_rhyme_to_tl(rhyme: str) -> str:
+        """
+        將白話字(POJ)或台羅韻母統一正規化為教育部台羅(Tâi-lô)標準韻母
+        例如: 'oaⁿ' -> 'uann', 'aⁿ' -> 'ann', 'o͘' -> 'oo', 'oe' -> 'ue', 'eng' -> 'ing', 'ek' -> 'ik'
+        """
+        if not rhyme:
+            return ""
+        r = rhyme.strip().lower()
+        r = r.replace('hⁿ', 'nnh').replace('h\u207f', 'nnh')
+        r = r.replace('ⁿ', 'nn').replace('\u207f', 'nn')
+        decomp = unicodedata.normalize('NFD', r)
+        decomp = re.sub(r'o([\u0300-\u036f]*)[\u0358·•]', r'oo\1', decomp)
+        r = "".join(ch for ch in decomp if unicodedata.category(ch) != 'Mn')
+        for k, v in TONE_DIACRITICS_MAP.items():
+            r = r.replace(k, v)
+        if r.endswith('hnn'):
+            r = r[:-3] + 'nnh'
+        if r.startswith('oa'):
+            r = 'ua' + r[2:]
+        elif r.startswith('oe'):
+            r = 'ue' + r[2:]
+        if r == 'eng':
+            r = 'ing'
+        elif r == 'ek':
+            r = 'ik'
+        elif r == 'ou':
+            r = 'oo'
+        return r
+
+    @staticmethod
+    def tl_rhyme_to_poj(rhyme: str) -> str:
+        """
+        將教育部台羅(Tâi-lô)韻母轉換為傳統白話字(POJ)韻母
+        例如: 'uann' -> 'oaⁿ', 'ann' -> 'aⁿ', 'oo' -> 'o͘', 'ue' -> 'oe', 'ing' -> 'eng', 'ik' -> 'ek'
+        """
+        if not rhyme:
+            return ""
+        r = TaiwaneseRhymeMatcher.normalize_rhyme_to_tl(rhyme)
+        if r == 'ing':
+            return 'eng'
+        if r == 'ik':
+            return 'ek'
+        if r == 'oo':
+            return 'o\u0358'
+        if r == 'ooh':
+            return 'o\u0358h'
+        if r == 'ioo':
+            return 'io\u0358'
+        if r.startswith('ua'):
+            r = 'oa' + r[2:]
+        elif r.startswith('ue'):
+            r = 'oe' + r[2:]
+        if r.endswith('nnh'):
+            r = r[:-3] + 'h\u207f'
+        elif r.endswith('nn'):
+            r = r[:-2] + '\u207f'
+        return r
 
     @staticmethod
     def strip_tone(syllable: str) -> Tuple[str, Optional[int]]:
         """
-        移除音節中的聲調符號或數字聲調，回傳 (無調拼音, 聲調數字 1~8)
-        例如: 'tshiâng' -> ('tshiang', 5), 'hue1' -> ('hue', 1), 'kok' -> ('kok', 4)
+        移除音節中的聲調符號或數字聲調（完整支援台羅與白話字 POJ），
+        回傳 (正規化台羅無調音節, 聲調數字 1~8)
+        例如: 'tshiâng' -> ('tshiang', 5), 'chhiûⁿ' -> ('tshiunn', 5), 'hóe' -> ('hue', 2), 'kó͘' -> ('koo', 2)
         """
         s = syllable.strip().lower()
         if not s:
@@ -88,17 +165,18 @@ class TaiwaneseRhymeMatcher:
             tone_num = int(s[-1])
             s = s[:-1]
         
-        # 處理 POJ 鼻化符號 ⁿ -> nn，以及 o͘ -> oo
-        s = s.replace('ⁿ', 'nn')
-        s = s.replace('o͘', 'oo').replace('o\u0358', 'oo')
+        # 處理 POJ 鼻化符號 -hⁿ -> -nnh, -ⁿ -> -nn
+        s = s.replace('hⁿ', 'nnh').replace('h\u207f', 'nnh')
+        s = s.replace('ⁿ', 'nn').replace('\u207f', 'nn')
         
-        # 處理 Unicode 分解調號 (檢測 combining mark 判斷聲調)
+        # 先進行 NFD 分解，確保帶調號的 ó͘ / ō͘ 能正確識別出 \u0358 (o͘ 右上點) 與調號
         decomposed = unicodedata.normalize('NFD', s)
+        decomposed = re.sub(r'o([\u0300-\u036f]*)[\u0358·•]', r'oo\1', decomposed)
+        
         filtered = []
         for ch in decomposed:
             if ch in DIACRITIC_TO_TONE and tone_num is None:
                 tone_num = DIACRITIC_TO_TONE[ch]
-            # 排除非字母重音組合符
             if unicodedata.category(ch) != 'Mn':
                 filtered.append(ch)
         s = "".join(filtered)
@@ -122,31 +200,185 @@ class TaiwaneseRhymeMatcher:
 
     def split_syllable(self, syllable: str) -> Tuple[str, str, Optional[int]]:
         """
-        將音節拆分為 (聲母, 韻母, 聲調)
+        將音節（台羅或白話字）拆分為標準台羅 (聲母, 韻母, 聲調)
         例如: 'tshiâng' -> ('tsh', 'iang', 5)
+              'chhiûⁿ'  -> ('tsh', 'iunn', 5)
+              'kóaⁿ'    -> ('k', 'uann', 2)
+              'chúi'    -> ('ts', 'ui', 2)
+              'hóe'     -> ('h', 'ue', 2)
+              'ko͘'      -> ('k', 'oo', 1)
         """
         clean_s, tone = self.strip_tone(syllable)
-        
-        # 移除可能的多餘符號（如連字號）
         clean_s = re.sub(r'[^a-z]', '', clean_s)
+        if not clean_s:
+            return "", "", tone
         
         # 匹配聲母
         matched_initial = ""
         remainder = clean_s
         for init in INITIALS:
             if clean_s.startswith(init):
-                # 排除單獨的 m/ng 韻化音節 (例如 ng5 黃，此時 ng 是韻母不是聲母)
-                if clean_s == init:
+                # 排除單獨的 m/ng 韻化音節 (例如 ng5 黃、m7 毋，此時 ng/m 是韻母不是聲母)
+                if clean_s == init and init in ('m', 'ng'):
+                    break
+                # 排除 ngh / mh 喉塞音韻化音節
+                if clean_s in ('ngh', 'mh'):
                     break
                 matched_initial = init
                 remainder = clean_s[len(init):]
                 break
+
+        # 正規化白話字聲母 chh/ch 為台羅 tsh/ts
+        if matched_initial == 'chh':
+            matched_initial = 'tsh'
+        elif matched_initial == 'ch':
+            matched_initial = 'ts'
+
+        # 正規化白話字韻母 oa/oe/eng/ek 為台羅 ua/ue/ing/ik
+        remainder = self.normalize_rhyme_to_tl(remainder)
                 
         return matched_initial, remainder, tone
 
+    @classmethod
+    def apply_tone_to_poj_rhyme(cls, poj_rhyme: str, tone: Optional[int]) -> str:
+        """
+        依傳統白話字 (POJ) 調號規則將聲調標記於 POJ 韻母上：
+        - o͘ 標於 o 上（ó͘, ò͘, ô͘, ō͘, o̍͘h）
+        - oa, oaⁿ（無塞音/鼻音韻尾）標於 o 上（óa, òa, ôa, ōa, óaⁿ, òaⁿ）；若有韻尾 oan, oat, oah, oai 則標於 a 上
+        - oe, oeh, oeⁿ 標於 o 上（óe, òe, ôe, ōe, o̍eh）
+        - ui, uih, uiⁿ 標於 u 上（úi, ùi, ûi, ūi）
+        - iu 標於 u 上（iú, iù, iû, iū）
+        - 其餘依 a > e > o > u > i > ng > m 順序標記
+        """
+        if not poj_rhyme or tone not in TONE_TO_COMB:
+            return poj_rhyme
+        comb = TONE_TO_COMB[tone]
+
+        if 'o\u0358' in poj_rhyme:
+            idx = poj_rhyme.index('o\u0358')
+            marked_o = unicodedata.normalize('NFC', 'o' + comb) + '\u0358'
+            return poj_rhyme[:idx] + marked_o + poj_rhyme[idx+2:]
+
+        core = poj_rhyme.replace('\u207f', '')
+        target_idx = -1
+        if core in ('oa', 'oe', 'oeh'):
+            target_idx = poj_rhyme.find('o')
+        elif core in ('ui', 'uih'):
+            target_idx = poj_rhyme.find('u')
+        elif 'a' in poj_rhyme:
+            target_idx = poj_rhyme.find('a')
+        elif 'e' in poj_rhyme:
+            target_idx = poj_rhyme.find('e')
+        elif 'o' in poj_rhyme:
+            target_idx = poj_rhyme.find('o')
+        elif 'iu' in poj_rhyme:
+            target_idx = poj_rhyme.find('u')
+        elif 'u' in poj_rhyme:
+            target_idx = poj_rhyme.find('u')
+        elif 'i' in poj_rhyme:
+            target_idx = poj_rhyme.find('i')
+        elif 'ng' in poj_rhyme:
+            target_idx = poj_rhyme.find('n')
+        elif 'm' in poj_rhyme:
+            target_idx = poj_rhyme.find('m')
+
+        if target_idx == -1:
+            return poj_rhyme
+        ch = poj_rhyme[target_idx]
+        marked = unicodedata.normalize('NFC', ch + comb)
+        return poj_rhyme[:target_idx] + marked + poj_rhyme[target_idx+1:]
+
+    @classmethod
+    def apply_tone_to_tl_rhyme(cls, tl_rhyme: str, tone: Optional[int]) -> str:
+        """
+        依教育部台羅 (Tâi-lô) 調號規則將聲調標記於台羅韻母上：
+        - 順序：a > oo (第一個 o) > e > o > iu (標於 u) / ui (標於 i) > u > i > ng (標於 n) > m
+        """
+        if not tl_rhyme or tone not in TONE_TO_COMB:
+            return tl_rhyme
+        comb = TONE_TO_COMB[tone]
+
+        target_idx = -1
+        if 'a' in tl_rhyme:
+            target_idx = tl_rhyme.find('a')
+        elif 'oo' in tl_rhyme:
+            target_idx = tl_rhyme.find('oo')
+        elif 'e' in tl_rhyme:
+            target_idx = tl_rhyme.find('e')
+        elif 'o' in tl_rhyme:
+            target_idx = tl_rhyme.find('o')
+        elif 'iu' in tl_rhyme:
+            target_idx = tl_rhyme.find('u')
+        elif 'ui' in tl_rhyme:
+            target_idx = tl_rhyme.find('i')
+        elif 'u' in tl_rhyme:
+            target_idx = tl_rhyme.find('u')
+        elif 'i' in tl_rhyme:
+            target_idx = tl_rhyme.find('i')
+        elif 'ng' in tl_rhyme:
+            target_idx = tl_rhyme.find('n')
+        elif 'm' in tl_rhyme:
+            target_idx = tl_rhyme.find('m')
+
+        if target_idx == -1:
+            return tl_rhyme
+        ch = tl_rhyme[target_idx]
+        marked = unicodedata.normalize('NFC', ch + comb)
+        return tl_rhyme[:target_idx] + marked + tl_rhyme[target_idx+1:]
+
+    def convert_syllable_to_poj(self, syllable: str) -> str:
+        raw = syllable.strip()
+        if not raw:
+            return syllable
+        is_title = raw[0].isupper()
+        init, tl_rhyme, tone = self.split_syllable(raw)
+        if not init and not tl_rhyme:
+            return syllable
+        # 若無匹配到有效韻母（如英文單字），維持原樣
+        if tl_rhyme and tl_rhyme not in self.variant_to_group:
+            return syllable
+        poj_init = 'chh' if init == 'tsh' else ('ch' if init == 'ts' else init)
+        poj_rhyme = self.apply_tone_to_poj_rhyme(self.tl_rhyme_to_poj(tl_rhyme), tone)
+        res = poj_init + poj_rhyme
+        if is_title and res:
+            res = res[0].upper() + res[1:]
+        return res
+
+    def convert_syllable_to_tl(self, syllable: str) -> str:
+        raw = syllable.strip()
+        if not raw:
+            return syllable
+        is_title = raw[0].isupper()
+        init, tl_rhyme, tone = self.split_syllable(raw)
+        if not init and not tl_rhyme:
+            return syllable
+        if tl_rhyme and tl_rhyme not in self.variant_to_group:
+            return syllable
+        tl_marked = self.apply_tone_to_tl_rhyme(tl_rhyme, tone)
+        res = init + tl_marked
+        if is_title and res:
+            res = res[0].upper() + res[1:]
+        return res
+
+    def tailo_to_poj(self, text: str) -> str:
+        """
+        將台羅拼音字串（含連字號、斜線、多音節句子）精準轉換為白話字 (POJ)
+        """
+        if not text:
+            return ""
+        return ROMAN_SYLLABLE_RE.sub(lambda m: self.convert_syllable_to_poj(m.group(0)), text)
+
+    def poj_to_tailo(self, text: str) -> str:
+        """
+        將白話字 (POJ) 字串精準轉換為教育部台羅拼音 (Tâi-lô)
+        """
+        if not text:
+            return ""
+        return ROMAN_SYLLABLE_RE.sub(lambda m: self.convert_syllable_to_tl(m.group(0)), text)
+
     def get_rhyme_group(self, syllable: str) -> Optional[Dict[str, Any]]:
         """
-        查詢特定音節屬於哪一個韻部
+        查詢特定音節（支援台羅與白話字）屬於哪一個韻部
         """
         _, rhyme, _ = self.split_syllable(syllable)
         
@@ -156,6 +388,7 @@ class TaiwaneseRhymeMatcher:
             return {
                 "input": syllable,
                 "rhyme": rhyme,
+                "rhyme_poj": self.tl_rhyme_to_poj(rhyme),
                 "group_id": group_id,
                 "description": group_info["description"],
                 "type": group_info["type"],
@@ -182,25 +415,14 @@ if __name__ == "__main__":
     matcher = TaiwaneseRhymeMatcher()
     
     test_cases = [
-        "kha", "hua", "huann", "tshiâng", "bāng", "suann", "kuan", 
-        "ue", "teh", "tshiat", "kok", "hó", "tshùi"
+        "kha", "hoa", "hoaⁿ", "chhiâng", "bāng", "soaⁿ", "koan", 
+        "oe", "teh", "chhiat", "kok", "hó͘", "chhùi", "seng", "tek"
     ]
     
-    print("=== 音節歸納測試 ===")
+    print("=== 白話字 (POJ) 與台羅音節歸納測試 ===")
     for word in test_cases:
         res = matcher.get_rhyme_group(word)
         if res:
-            print(f"[{word:8s}] -> 韻母: {res['rhyme']:6s} | 韻部: {res['group_id']:12s} ({res['description']})")
+            print(f"[{word:8s}] -> 台羅韻母: {res['rhyme']:6s} (POJ: {res['rhyme_poj']:6s}) | 韻部: {res['group_id']:12s}")
         else:
             print(f"[{word:8s}] -> 未能匹配韻部")
-            
-    print("\n=== 押韻判定測試 ===")
-    pairs = [
-        ("kha", "hua"),
-        ("tshiâng", "bāng"),
-        ("suann", "kuan"),
-        ("kok", "tshiat")
-    ]
-    for s1, s2 in pairs:
-        rhymes, grp = matcher.can_rhyme(s1, s2)
-        print(f"'{s1}' 與 '{s2}' 是否押韻？ {'✓ 是' if rhymes else '✗ 否'} ({grp})")

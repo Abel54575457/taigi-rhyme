@@ -21,7 +21,7 @@
     "group_id": "OPEN_O",
     "description": "O類開尾韻",
     "type": "open",
-    "variants": ["o", "oh", "oo", "ooh", "onn", "onnh", "io", "ioh"]
+    "variants": ["o", "oh", "oo", "ooh", "onn", "onnh", "io", "ioh", "ioo"]
   },
   "OPEN_U": {
     "group_id": "OPEN_U",
@@ -39,7 +39,7 @@
     "group_id": "COMPOUND_AI",
     "description": "AI/UI類通押",
     "type": "open",
-    "variants": ["ai", "aih", "ainn", "uai", "uaih", "uainn", "ui", "uih", "uinn"]
+    "variants": ["ai", "aih", "ainn", "uai", "uaih", "uainn", "uainnh", "ui", "uih", "uinn"]
   },
   "NASAL_AN": {
     "group_id": "NASAL_AN",
@@ -49,15 +49,15 @@
   },
   "NASAL_EN": {
     "group_id": "NASAL_EN",
-    "description": "IN/ENG類陽聲通押",
+    "description": "IN/UN/ENG類陽聲通押",
     "type": "nasal",
-    "variants": ["in", "im", "ing", "en", "eng"]
+    "variants": ["in", "im", "ing", "un", "en", "eng"]
   },
   "NASAL_ON": {
     "group_id": "NASAL_ON",
-    "description": "ONG/OM類陽聲通押",
+    "description": "ONG/OM/NG類陽聲通押",
     "type": "nasal",
-    "variants": ["ong", "om", "iong"]
+    "variants": ["ong", "om", "iong", "ng", "ngh", "m", "mh"]
   },
   "STOP_AT": {
     "group_id": "STOP_AT",
@@ -67,9 +67,9 @@
   },
   "STOP_ET": {
     "group_id": "STOP_ET",
-    "description": "IT/EK類塞音入聲通押",
+    "description": "IT/UT/EK類塞音入聲通押",
     "type": "stop",
-    "variants": ["it", "ip", "ik", "ek"]
+    "variants": ["it", "ip", "ik", "ut", "ek"]
   },
   "STOP_OK": {
     "group_id": "STOP_OK",
