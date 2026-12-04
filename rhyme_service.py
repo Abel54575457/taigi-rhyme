@@ -2071,6 +2071,26 @@ class RhymeService:
         variants = ", ".join(grp_info.get("variants", [])[:8])
         grp_desc = grp_info.get("description", "")
 
+        cat_hint_block = ""
+        if category_filter:
+            cat_words = self.suggest_rhyming_words(
+                clean_cur,
+                target_rhyme_group,
+                role_index=role_index,
+                tone_filter=tone_filter,
+                category_filter=category_filter,
+                top_k=10
+            )
+            cat_word_list = "、".join(
+                f"{w['hanji']}({w.get('tailo', '')}, {w.get('tone', '')}調)"
+                for w in cat_words if w.get("hanji")
+            )
+            cat_hint_block = (
+                f"- 主題題材限制：請優先選用屬於「{category_filter}」類別的合律押韻詞彙作為句尾改寫"
+                f"（不可原封不動保留原句尾詞），使歌詞具有鮮明的主題氛圍。"
+                + (f"\n  建議「{category_filter}」類別同韻合律參考詞：{cat_word_list}" if cat_word_list else "")
+            )
+
         return f"""你是一位精通台灣歌仔冊、唸歌（七字調、四句聯）與台語創作的國寶級大師。
 請針對當前台語歌詞進行【文意高度契合、字數嚴格相同、音韻與聲調精確合律】的智慧改寫與換句調整：
 
@@ -2080,7 +2100,7 @@ class RhymeService:
 - 下一句：{next_line or '（無）'}
 - 原句字數：恰好 {char_count} 個漢字（極重要！七字調必須保持 {char_count} 字，不可變動字數）
 - 歌詞風格/情境：{style}
-{f"- 主題題材限制：請融入「" + category_filter + "」之生活意象與道地語彙，使歌詞具有鮮明的主題氛圍。" if category_filter else ""}
+{cat_hint_block}
 - 四句聯角色：{role_name}
 - 目標押韻部：{target_rhyme_group}（{grp_desc}，核心韻母：{variants}）
 - 聲調與格律要求：{tone_req}
@@ -2528,6 +2548,24 @@ class RhymeService:
                 tone_filter=tone_filter,
                 category_filter=category_filter
             )
+        elif category_filter:
+            # 若使用者有指定題材類別，將本地精準詞庫該類別之合律詞目補充合併在後方，確保必能連到該類別詞彙
+            local_res = self._local_suggest_sentence_adjustments(
+                current_line=clean_cur,
+                target_rhyme_group=target_rhyme_group,
+                prev_line=clean_prev,
+                next_line=clean_next,
+                style=style,
+                role_index=role_index,
+                tone_filter=tone_filter,
+                category_filter=category_filter
+            )
+            local_cat_reps = local_res.get("word_replacements", [])[:8]
+            existing_lines = {item.get("suggested_line") for item in result_data["word_replacements"]}
+            for rep in local_cat_reps:
+                if rep.get("suggested_line") not in existing_lines:
+                    result_data["word_replacements"].append(rep)
+                    existing_lines.add(rep.get("suggested_line"))
 
         result_data.update({
             "current_line": clean_cur,

@@ -1,8 +1,17 @@
 """
-台語常用詞辭典 28,695 條全方位主題分類、近反義詞釋義補全與多對多標籤庫重建腳本
-1. 從 ../台語/kautian.ods 讀取《義項tuì詞目近義》、《詞目tuì詞目近義》、《義項tuì詞目反義》、《義項tuì義項近義》，
-   自動補全「近反義詞不單列詞目者」與「臺華共同詞」之釋義、詞性、原始分類與雙向近義詞關聯表 (synonyms)。
-2. 完整涵蓋 22 大主題領域：天氣、植物、動物、菜餚、魚類、昆蟲、心情、飲食、地理、天文、人生、身體、器物、服飾、建築、社會、民俗、文藝、動作、狀態、言語、時空。
+台語常用詞辭典 22 大主題分類重建腳本（v2：經 22 類別逐筆審查後重寫）
+
+修正重點（依各類別審查報告）：
+1. 還原教育部 kautian.ods 原始「分類」欄位，杜絕近反義詞補全時把多義詞整包分類
+   「跨義項」灌給單一義項詞（如 老古板←板、扦仔←鱸鰻、早起時←早起）。
+2. 附錄專門處理：俗諺歇後語 → 言語；行政區／溪川／山脈／舊地名／車站 → 地理；
+   廟宇名 → 民俗＋建築；文教處所 → 建築＋文藝；節氣 → 天氣＋時空；百家姓 → 其他。
+3. 「飲食物具」改歸器物；香菸菸具不入飲食；「居住環境」「房屋租賃」「道路、橋梁」
+   「休閒、娛樂」「體育、運動」等寬泛原始分類，只在沒有更具體分類時才採用。
+4. 釋義關鍵字只比對每個義項的「詞頭說明」（前兩句），不再被背景描述
+   （如「價格昂貴」「藏在牆壁縫隙」「略似琵琶」「生活在池塘」）誤觸。
+5. 無釋義詞（臺華共同詞）只依「詞尾中心語素」歸類並加黑名單，
+   不再因詞中任一字（部門的門、文定的文、查埔的埔）亂分。
 """
 
 import os
@@ -17,418 +26,514 @@ from collections import defaultdict
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
-# 主題分類優先級（當決定 words.category_main 單一主分類時使用）
+ODS_PATH = "../台語/kautian.ods"
+
+# 主分類優先順序（具體實物 > 抽象）
 CATEGORY_PRIMARY_PRIORITY = [
-    "昆蟲", "魚類", "菜餚", "天氣", "天文", "服飾", "建築", "地理", 
-    "民俗", "植物", "動物", "心情", "飲食", "人生", "身體", 
-    "文藝", "器物", "社會", "動作", "狀態", "時空", "言語", "其他"
+    "昆蟲", "魚類", "菜餚", "天氣", "天文", "植物", "動物", "身體",
+    "服飾", "建築", "地理", "民俗", "心情", "飲食", "人生",
+    "文藝", "器物", "社會", "時空", "動作", "狀態", "言語", "其他"
 ]
 
+ODS_NS = {
+    'table': 'urn:oasis:names:tc:opendocument:xmlns:table:1.0',
+    'text': 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
+    'office': 'urn:oasis:names:tc:opendocument:xmlns:office:1.0'
+}
 
-def enrich_from_ods(conn, ods_path="../台語/kautian.ods"):
-    """
-    從教育部 kautian.ods 補全近反義詞釋義、原始分類與 synonyms 關聯
-    """
-    if not os.path.exists(ods_path):
-        print(f"ODS file {ods_path} not found, skipping ODS enrichment.")
-        return
 
-    t0 = time.time()
-    print(f"Reading {ods_path} to enrich synonyms & missing definitions...")
-    ns = {
-        'table': 'urn:oasis:names:tc:opendocument:xmlns:table:1.0',
-        'text': 'urn:oasis:names:tc:opendocument:xmlns:text:1.0',
-        'office': 'urn:oasis:names:tc:opendocument:xmlns:office:1.0'
-    }
+def _cell_val(c):
+    txt = ''.join(p.text or '' for p in c.findall('.//text:p', ODS_NS)).strip()
+    if not txt:
+        val = c.attrib.get('{urn:oasis:names:tc:opendocument:xmlns:office:1.0}value')
+        if val is not None:
+            return str(int(float(val))) if val.replace('.', '', 1).isdigit() else str(val)
+    return txt
 
-    def get_val(c):
-        txt = ''.join(p.text or '' for p in c.findall('.//text:p', ns)).strip()
-        if not txt:
-            val = c.attrib.get('{urn:oasis:names:tc:opendocument:xmlns:office:1.0}value')
-            if val is not None:
-                return str(int(float(val))) if val.replace('.', '', 1).isdigit() else str(val)
-        return txt
 
+def load_ods_tables(ods_path):
     with zipfile.ZipFile(ods_path, 'r') as z:
         with z.open('content.xml') as f:
             root = ET.parse(f).getroot()
+    return {t.attrib.get('{urn:oasis:names:tc:opendocument:xmlns:table:1.0}name'): t
+            for t in root.findall('.//table:table', ODS_NS)}
 
-    t_map = {t.attrib.get('{urn:oasis:names:tc:opendocument:xmlns:table:1.0}name'): t for t in root.findall('.//table:table', ns)}
 
-    # 1. 讀取 義項id -> (詞目id, 詞性, 解說)
-    y_to_entry = {}
-    y_table = t_map.get('義項')
-    if y_table is not None:
-        for r in y_table.findall('.//table:table-row', ns)[1:]:
-            vals = [get_val(c) for c in r.findall('.//table:table-cell', ns)]
-            if len(vals) >= 4 and vals[0] and vals[1]:
-                try:
-                    eid = int(vals[0])
-                    yid = int(vals[1])
-                    pos = vals[2].strip()
-                    defi = vals[3].strip()
-                    y_to_entry[yid] = (eid, pos, defi)
-                except ValueError:
-                    pass
-
+def restore_and_enrich(conn, ods_path=ODS_PATH):
+    """
+    1. 還原 words.category 為 ODS 原始分類（清除先前近反義詞跨義項繼承的污染）
+    2. 只補「釋義」與「近義關聯」，不再繼承來源詞的分類
+    """
+    if not os.path.exists(ods_path):
+        print(f"ODS file {ods_path} not found, skip restore/enrich.")
+        return
+    t0 = time.time()
+    t_map = load_ods_tables(ods_path)
     c = conn.cursor()
-    c.execute("SELECT id, word_type, hanji, category, pos, definition FROM words")
-    words_by_id = {
-        r[0]: {
-            'id': r[0], 'word_type': r[1] or '', 'hanji': r[2] or '',
-            'category': r[3] or '', 'pos': r[4] or '', 'definition': r[5] or ''
-        }
-        for r in c.fetchall()
-    }
 
-    syn_updates = {}
-    new_syn_pairs = set()
+    # --- 1. 還原原始分類 ---
+    orig_cat = {}
+    wt = t_map.get('詞目')
+    if wt is not None:
+        for r in wt.findall('.//table:table-row', ODS_NS)[1:]:
+            vals = [_cell_val(x) for x in r.findall('.//table:table-cell', ODS_NS)]
+            if vals and vals[0].isdigit():
+                orig_cat[int(vals[0])] = vals[4].strip() if len(vals) > 4 else ''
+    c.execute("SELECT id, category FROM words")
+    restore_rows = [(orig_cat[wid], wid) for wid, cat in c.fetchall()
+                    if wid in orig_cat and (cat or '') != orig_cat[wid]]
+    c.executemany("UPDATE words SET category = ? WHERE id = ?", restore_rows)
+    print(f"Restored original category for {len(restore_rows)} words.")
 
-    def add_update(dst_id, text_def, src_cat, src_pos):
-        if dst_id not in words_by_id:
+    # --- 2. 補釋義與近義關聯 ---
+    y_to_entry = {}
+    yt = t_map.get('義項')
+    if yt is not None:
+        for r in yt.findall('.//table:table-row', ODS_NS)[1:]:
+            vals = [_cell_val(x) for x in r.findall('.//table:table-cell', ODS_NS)]
+            if len(vals) >= 4 and vals[0].isdigit() and vals[1].isdigit():
+                y_to_entry[int(vals[1])] = (int(vals[0]), vals[2].strip(), vals[3].strip())
+
+    c.execute("SELECT id, word_type, hanji, pos, definition FROM words")
+    words = {r[0]: {'type': r[1] or '', 'hanji': r[2] or '', 'pos': r[3] or '', 'def': r[4] or ''}
+             for r in c.fetchall()}
+    upd = defaultdict(lambda: {'defs': [], 'pos': set()})
+    pairs = set()
+
+    def add(dst, text, pos):
+        if dst not in words:
             return
-        if dst_id not in syn_updates:
-            syn_updates[dst_id] = {'defs': [], 'cats': set(), 'pos': set()}
-        if text_def and text_def not in syn_updates[dst_id]['defs']:
-            syn_updates[dst_id]['defs'].append(text_def)
-        if src_cat:
-            for sc in src_cat.split(','):
-                if sc.strip():
-                    syn_updates[dst_id]['cats'].add(sc.strip())
-        if src_pos:
-            for sp in src_pos.split('/'):
-                if sp.strip():
-                    syn_updates[dst_id]['pos'].add(sp.strip())
+        if text and text not in upd[dst]['defs']:
+            upd[dst]['defs'].append(text)
+        for p in (pos or '').split('/'):
+            if p.strip():
+                upd[dst]['pos'].add(p.strip())
 
-    # 2. 解析 義項tuì詞目近義
-    t_y_syn = t_map.get('義項tuì詞目近義')
-    if t_y_syn is not None:
-        for r in t_y_syn.findall('.//table:table-row', ns)[1:]:
-            vals = [get_val(c) for c in r.findall('.//table:table-cell', ns)]
-            if len(vals) >= 5 and vals[0] and vals[3]:
-                try:
-                    yid = int(vals[0])
-                    src_hanji = vals[1].strip()
-                    defi = vals[2].strip()
-                    dst_id = int(vals[3])
-                    src_info = y_to_entry.get(yid)
-                    src_eid = src_info[0] if src_info else None
-                    src_pos = src_info[1] if src_info else ''
-                    src_word = words_by_id.get(src_eid, {}) if src_eid else {}
-                    src_cat = src_word.get('category', '')
+    def rows_of(name):
+        t = t_map.get(name)
+        if t is None:
+            return []
+        return [[_cell_val(x) for x in r.findall('.//table:table-cell', ODS_NS)]
+                for r in t.findall('.//table:table-row', ODS_NS)[1:]]
 
-                    if src_eid and dst_id and src_eid != dst_id:
-                        new_syn_pairs.add((src_eid, dst_id))
-                        new_syn_pairs.add((dst_id, src_eid))
+    for vals in rows_of('義項tuì詞目近義'):
+        if len(vals) >= 4 and vals[0].isdigit() and vals[3].isdigit():
+            yid, src_h, defi, dst = int(vals[0]), vals[1].strip(), vals[2].strip(), int(vals[3])
+            info = y_to_entry.get(yid)
+            if info and info[0] != dst:
+                pairs.update({(info[0], dst), (dst, info[0])})
+            spos = info[1] if info else ''
+            add(dst, f"({spos}) {defi}（同「{src_h}」）" if spos else f"{defi}（同「{src_h}」）", spos)
 
-                    pos_prefix = f"({src_pos}) " if src_pos else ""
-                    add_update(dst_id, f"{pos_prefix}{defi}（同「{src_hanji}」）", src_cat, src_pos)
-                except ValueError:
-                    pass
+    for vals in rows_of('詞目tuì詞目近義'):
+        if len(vals) >= 3 and vals[0].isdigit() and vals[2].isdigit():
+            src, src_h, dst = int(vals[0]), vals[1].strip(), int(vals[2])
+            if src != dst:
+                pairs.update({(src, dst), (dst, src)})
+            sw = words.get(src)
+            if sw:
+                d = sw['def']
+                add(dst, f"{d}（同「{src_h}」）" if d else f"同「{src_h}」", sw['pos'])
 
-    # 3. 解析 詞目tuì詞目近義
-    t_w_syn = t_map.get('詞目tuì詞目近義')
-    if t_w_syn is not None:
-        for r in t_w_syn.findall('.//table:table-row', ns)[1:]:
-            vals = [get_val(c) for c in r.findall('.//table:table-cell', ns)]
-            if len(vals) >= 4 and vals[0] and vals[2]:
-                try:
-                    src_eid = int(vals[0])
-                    src_hanji = vals[1].strip()
-                    dst_id = int(vals[2])
-                    if src_eid != dst_id:
-                        new_syn_pairs.add((src_eid, dst_id))
-                        new_syn_pairs.add((dst_id, src_eid))
-                    src_word = words_by_id.get(src_eid)
-                    if src_word:
-                        src_def = src_word.get('definition', '')
-                        text_def = f"{src_def}（同「{src_hanji}」）" if src_def else f"同「{src_hanji}」"
-                        add_update(dst_id, text_def, src_word.get('category', ''), src_word.get('pos', ''))
-                except ValueError:
-                    pass
+    for vals in rows_of('義項tuì義項近義'):
+        if len(vals) >= 4 and vals[0].isdigit() and vals[3].isdigit():
+            a, b = y_to_entry.get(int(vals[0])), y_to_entry.get(int(vals[3]))
+            if a and b and a[0] != b[0]:
+                pairs.update({(a[0], b[0]), (b[0], a[0])})
 
-    # 4. 解析 義項tuì義項近義 (擴充 synonyms 表)
-    t_yy_syn = t_map.get('義項tuì義項近義')
-    if t_yy_syn is not None:
-        for r in t_yy_syn.findall('.//table:table-row', ns)[1:]:
-            vals = [get_val(c) for c in r.findall('.//table:table-cell', ns)]
-            if len(vals) >= 5 and vals[0] and vals[3]:
-                try:
-                    yid1 = int(vals[0])
-                    yid2 = int(vals[3])
-                    info1 = y_to_entry.get(yid1)
-                    info2 = y_to_entry.get(yid2)
-                    if info1 and info2 and info1[0] != info2[0]:
-                        new_syn_pairs.add((info1[0], info2[0]))
-                        new_syn_pairs.add((info2[0], info1[0]))
-                except ValueError:
-                    pass
+    for vals in rows_of('義項tuì詞目反義'):
+        if len(vals) >= 4 and vals[0].isdigit() and vals[3].isdigit():
+            yid, src_h, defi, dst = int(vals[0]), vals[1].strip(), vals[2].strip(), int(vals[3])
+            info = y_to_entry.get(yid)
+            spos = info[1] if info else ''
+            pre = f"({spos}) " if spos else ""
+            add(dst, f"{pre}「{src_h}」之反義詞（原義：{defi}）", spos)
 
-    # 5. 解析 義項tuì詞目反義 (補全僅出現在反義詞之不單列詞目)
-    t_y_ant = t_map.get('義項tuì詞目反義')
-    if t_y_ant is not None:
-        for r in t_y_ant.findall('.//table:table-row', ns)[1:]:
-            vals = [get_val(c) for c in r.findall('.//table:table-cell', ns)]
-            if len(vals) >= 5 and vals[0] and vals[3]:
-                try:
-                    yid = int(vals[0])
-                    src_hanji = vals[1].strip()
-                    defi = vals[2].strip()
-                    dst_id = int(vals[3])
-                    src_info = y_to_entry.get(yid)
-                    src_eid = src_info[0] if src_info else None
-                    src_pos = src_info[1] if src_info else ''
-                    src_word = words_by_id.get(src_eid, {}) if src_eid else {}
-                    src_cat = src_word.get('category', '')
-
-                    pos_prefix = f"({src_pos}) " if src_pos else ""
-                    add_update(dst_id, f"{pos_prefix}「{src_hanji}」之反義詞（原義：{defi}）", src_cat, src_pos)
-                except ValueError:
-                    pass
-
-    # 寫入 words 表補全空缺之 definition, category, pos
-    word_enrich_rows = []
-    for wid, u in syn_updates.items():
-        w = words_by_id[wid]
-        new_def = w['definition']
-        # 若原本無定義，或原本僅為系統自動標註之（同... / 臺華共同詞），則更新為完整釋義
-        if not new_def or new_def.startswith('【臺華共同詞】') or '（同「' in new_def or '之反義詞' in new_def:
+    rows = []
+    for wid, u in upd.items():
+        w = words[wid]
+        d = w['def']
+        if not d or d.startswith('【') or '（同「' in d or '之反義詞' in d:
             if u['defs']:
-                new_def = '；'.join(u['defs'][:3])
-        new_cat = w['category']
-        if not new_cat and u['cats']:
-            new_cat = ','.join(sorted(u['cats']))
-        new_pos = w['pos']
-        if not new_pos and u['pos']:
-            new_pos = '/'.join(sorted(u['pos']))
-        if new_def != w['definition'] or new_cat != w['category'] or new_pos != w['pos']:
-            word_enrich_rows.append((new_def, new_cat, new_pos, wid))
+                d = '；'.join(u['defs'][:3])
+        p = w['pos'] or '/'.join(sorted(u['pos']))
+        if d != w['def'] or p != w['pos']:
+            rows.append((d, p, wid))
+    c.executemany("UPDATE words SET definition = ?, pos = ? WHERE id = ?", rows)
 
-    print(f"Updating {len(word_enrich_rows)} words with enriched definitions/categories/pos...")
-    c.executemany("UPDATE words SET definition = ?, category = ?, pos = ? WHERE id = ?", word_enrich_rows)
-
-    # 重建更完整的 synonyms 表
     c.execute("SELECT word_id, synonym_id FROM synonyms")
-    for r in c.fetchall():
-        new_syn_pairs.add((r[0], r[1]))
-
+    pairs.update((a, b) for a, b in c.fetchall())
     c.execute("DELETE FROM synonyms")
-    c.executemany("INSERT INTO synonyms (word_id, synonym_id) VALUES (?, ?)", list(new_syn_pairs))
+    c.executemany("INSERT INTO synonyms (word_id, synonym_id) VALUES (?, ?)", list(pairs))
     conn.commit()
-    print(f"ODS enrichment done in {time.time() - t0:.2f}s (total synonym links: {len(new_syn_pairs)}).")
+    print(f"Enriched {len(rows)} definitions, {len(pairs)} synonym links in {time.time()-t0:.1f}s.")
 
 
-def classify_word(hanji, tailo, raw_cat, pos, defi):
-    raw_cat = raw_cat or ""
-    defi = defi or ""
-    hanji = hanji or ""
-    pos = pos or ""
-    
+# =====================================================================
+# 分類規則
+# =====================================================================
+
+# 具體、可靠的原始分類 → 主題
+STRONG_RAW = {
+    "昆蟲類": "昆蟲", "魚蝦海獸": "魚類",
+    "禽類": "動物", "獸類": "動物", "爬蟲、兩棲類": "動物",
+    "花草樹木": "植物", "蔬果作物": "植物", "植物形體、狀態": "植物",
+    "氣候溫度": "天氣", "天文": "天文",
+    "生理構造": "身體", "傷疾病痛": "身體", "醫療保健": "身體",
+    "衣帽鞋襪": "服飾", "珠寶飾品": "服飾", "縫紉洗熨": "服飾", "理容、化妝": "服飾",
+    "建築物、結構": "建築",
+    "山脈": "地理", "河川": "地理", "海港": "地理", "舊地名": "地理",
+    "神明、鬼怪、教派": "民俗", "神職、神巫、信徒": "民俗", "婚喪喜慶": "民俗", "廟宇": "民俗",
+    "心理活動": "心情", "心理狀態": "心情", "反應、表情": "心情", "個性風格": "心情", "氣質態度": "心情",
+    "宗族、家庭": "人生", "稱謂輩分": "人生", "性別、婚姻": "人生", "生養老死": "人生",
+    "地位、身世、背景": "人生",
+    "文學、藝術": "文藝", "戲劇、音樂": "文藝",
+    "生活用品": "器物", "生產工具": "器物", "飲食物具": "器物",
+    "政治": "社會", "法律": "社會", "軍事": "社會", "商業": "社會", "軍公教業": "社會",
+    "服務業及其他": "社會", "組織團體": "社會", "財務單位、活動": "社會", "外交": "社會",
+    "人種、民族": "社會", "農林業": "社會", "漁牧業": "社會", "郵電、網路": "社會",
+    "時間節令": "時空", "空間方位": "時空",
+    "語言、文字、符號": "言語", "交際應酬": "言語", "詈語": "言語",
+}
+
+# 寬泛原始分類：只有在該詞沒有其他「具體主題」時才採用
+WEAK_RAW = {
+    "休閒、娛樂": "文藝", "體育、運動": "文藝",
+    "國家、社會、民眾": "社會", "錢財資產": "社會", "教育、學術": "社會",
+    "地理": "地理", "自然現象": "天氣",
+    "居住環境": None, "房屋租賃、搬遷": None, "道路、橋梁": None,
+    "交通、運輸": None, "相關器具、活動": None,
+    "食物、飲料、煙酒": "飲食", "飲食行為": "飲食", "其他動物": "動物",
+}
+
+THEMATIC = {"昆蟲", "魚類", "菜餚", "天氣", "天文", "植物", "動物", "身體", "服飾", "建築",
+            "地理", "民俗", "心情", "飲食", "人生", "文藝", "器物", "社會"}
+
+# 附錄地名分類（縣市行政區）與鐵路/捷運/輕軌站名路線區分
+ADMIN_PLACE_RAW_RE = re.compile(r'(縣|市)$')
+STATION_RAW_RE = re.compile(r'(幹線|支線|捷運|輕軌|鐵路|南迴線)')
+
+# 原始分類誤標排除清單
+RAW_ASTRONOMY_EXCLUDE = {"己", "山雺", "風", "透", "雪", "雲", "雲尪", "霆雷公", "時空", "放射線", "建交"}
+RAW_INSECT_EXCLUDE = {"嗚", "拍摔", "無時閒", "無時恬", "躼跤的", "矮仔財", "矮仔猴", "矮仔", "矮仔鼓", "矮鼓丁"}
+RAW_ART_EXCLUDE = {
+    "人物", "入場", "下山", "木魚", "嘓魚", "收音機", "底片", "瓷仔", "翕相機", "翕相館",
+    "博物館", "墨水", "古董", "標本", "快門", "投影片", "攝影機", "徛票", "放送", "出土",
+    "目錄", "志", "校對", "疏", "術", "替身", "註解", "話頭", "管", "聲", "螺", "號頭",
+    "激骨話", "孽仔話", "孽畜仔話", "描述", "中文", "刊登", "圖形", "記載"
+}
+RAW_ART_TOOL_MOVE = {"木魚", "嘓魚", "收音機", "底片", "瓷仔", "翕相機", "快門", "投影片", "攝影機", "墨水", "古董"}
+RAW_ENTERTAIN_EXCLUDE = {
+    "上山", "拆票", "拆單", "門票", "入場券", "退票", "半票", "全票", "優待票", "驗票",
+    "廣播", "媒體", "博覽會", "車展", "抽獎", "開獎", "明牌", "東", "東筊", "注", "做莊",
+    "組頭", "硩落去", "筊", "筊岫", "筊東", "筊鬼", "筊間", "跋", "跋筊", "落注", "離手",
+    "硩注", "開筊間", "整筊", "收集", "收藏", "踅街", "呼噓仔", "呼觱仔", "講笑", "講笑詼",
+    "假期", "模仿", "下鄉", "風潮", "風行", "遊行", "熱火", "變速", "文武", "牽制",
+    "交手", "激戰", "船", "帆", "流籠", "球鞋", "浮動", "魚餌", "蟧蜈車", "雞鵤仔車",
+    "炮", "炮仔", "帆"
+}
+FESTIVAL_DEF_RE = re.compile(r'(節日|傳統節慶|誕辰|端午|中秋|重陽|元宵|清明|中元|普渡|除夕|過年|春節|拜拜|祭祀|牛郎、織女|七娘媽|做十六歲)')
+
+# ----- 義項詞頭分類學標記（只看每個義項前兩句） -----
+TAXO_INSECT = re.compile(r'(昆蟲名|昆蟲類|昆蟲的一種|昆蟲。|甲蟲|環節動物|^(蚊子|蒼蠅|螞蟻|蟑螂|蝴蝶|蜻蜓|蟋蟀|螳螂|蟬|蜜蜂|蜘蛛|蜈蚣|蚯蚓|跳蚤|蝨子|螢火蟲|毛毛蟲|蚜蟲|蛾)|小蟲)')
+TAXO_FISH = re.compile(r'(魚類|魚名|貝類|蝦類|蟹類|甲殼類|軟體動物|頭足類|淡水魚|海水魚|^(鯨魚|海豚|海龜|水母|海參|海膽|烏賊|章魚|蛤蜊|牡蠣|螃蟹|蝦子|鰻魚))')
+TAXO_PLANT = re.compile(r'(植物名|植物。|草本|木本|喬木|灌木|藤本|蔓性|蕨類|禾本|蔬菜名|水果名|果樹|花卉|多年生|一年生|水生植物|菌類|瓜果類|根莖類|葉菜類|豆科|菊科|蘭科)')
+TAXO_ANIMAL = re.compile(r'(哺乳動物|哺乳類|禽鳥|鳥類|鳥名|爬蟲類|爬蟲動物|兩棲類|家畜|家禽|獸名|動物名)')
+TAXO_BLOCK = re.compile(r'(做成的|料理|菜餚|加工|曬乾|醃製|罐頭|器具|工具|形狀像|外形像|樣子像|比喻|形容|戲稱|謔稱|罵人|玩具|遊戲|病名|疾病|藥材|器官|消化器|的一部分|部位|皺摺|羽毛上|附著於|飼養|飼料|肥料|肚子|懷有身孕|腹部|一片甲殼|食道|餵食|以餵|來餵)')
+
+# ----- 寬泛釋義關鍵字（只用於沒有可靠原始分類的詞，且只看詞頭） -----
+HEAD_KW = [
+    ("天氣", re.compile(r'(天氣|氣候|氣溫|颱風|下雨|降雨|雷雨|陣雨|打雷|閃電|颳風|寒流|霜|下雪|大霧|晴天|陰天|梅雨|西北雨|乾旱|雨水)'),
+     re.compile(r'(衣|器|傘|病|比喻|形容人|心情|藥)')),
+    ("天文", re.compile(r'(太陽|月亮|月球|星星|星宿|星座|銀河|彗星|流星|日蝕|月蝕|行星|宇宙)'),
+     re.compile(r'(太陽雨|下雨|明星|歌星|眼睛|病|比喻)')),
+    ("地理", re.compile(r'(山脈|山峰|山嶺|山谷|河川|河流|溪流|湖泊|海洋|海岸|海灣|島嶼|平原|盆地|地形|港口|沙洲|沼澤)'),
+     re.compile(r'(棲息|生長|生活在|分布|產於|魚|蟲|鳥|植物|船|動詞)')),
+    ("建築", re.compile(r'(房屋|房子|建築物|屋頂|牆壁|門窗|廳堂|樓房|廟宇|寺廟|宮殿|亭子|庭院|橋梁)'),
+     re.compile(r'(木工|工匠|搬|租|鄰居|蟲|植物|祭|拜|風水|遊戲)')),
+    ("服飾", re.compile(r'(衣服|上衣|褲子|裙子|鞋子|襪子|帽子|服裝|首飾|耳環|戒指|項鍊|手鐲|頭巾)'), None),
+    ("器物", re.compile(r'(器具|工具|用具|器皿|容器|家具|機器|車輛|船隻|刀具|樂器)'),
+     re.compile(r'(高等動物|人類|製造並使用工具)')),
+    ("飲食", re.compile(r'(食物|食品|飲料|飲品|酒類|茶葉|調味料|佐料|零食|糖果|點心|小吃|菜餚)'),
+     re.compile(r'(香菸|菸草|器具|容器)')),
+    ("身體", re.compile(r'(人體|身體|器官|消化器|食道|疾病|病症|症狀|傷口|五官|骨頭|皮膚)'), None),
+    ("心情", re.compile(r'(心情|情緒|心裡|心中|感到|害怕|生氣|高興|傷心|憂愁|思念|煩惱|喜歡|討厭|難過|歡喜)'), None),
+    ("人生", re.compile(r'(父親|母親|祖父|祖母|兒子|女兒|夫妻|丈夫|妻子|兄弟|姊妹|親戚|婚姻|結婚|嫁娶|出生|去世|老年|家庭|高等動物|人類)'), None),
+    ("民俗", re.compile(r'(神明|祭拜|祭祀|拜拜|廟會|神像|鬼魂|習俗|民俗|過年|端午|中元|普渡|喪禮|婚禮)'), None),
+    ("文藝", re.compile(r'(音樂|樂器|歌曲|戲劇|戲曲|歌仔戲|布袋戲|詩詞|文學|繪畫|書法|運動項目|棋)'),
+     re.compile(r'(略似|形狀像|多用於)')),
+    ("社會", re.compile(r'(職業|行業|商人|官員|政府|法律|軍隊|學校|老師|學生|買賣|生意|公司|機關)'), None),
+    ("時空", re.compile(r'(時間|時候|早上|晚上|夜晚|中午|季節|年代|方位|方向)'), None),
+]
+
+# ----- 菜餚判斷 -----
+DISH_END = re.compile(r'(飯|糜|粥|麵|麵線|米粉|冬粉|粿|糕|餅|粽|湯圓|圓仔|湯|羹|丸|包|餃|扁食|卷|捲|香腸|米腸|粉腸|肉燥|肉脯|肉鬆|肉酥|肉乾|酥|豆花|豆腐|豆乾|油條|麻糍|麻粩|米粩|冰|仙草|愛玉|布丁|壽司|便當|煎|炒|滷|封|燉|鍋|爐|鴨|雞|點心|小吃|料理|菜|膏|凍|脯|鮓|醬)$')
+DISH_HEAD = re.compile(r'(菜餚|小吃|點心|糕點|糕餅|湯品|羹湯|甜湯|甜點|米食|麵食|料理|一道菜|名菜|做成的(食品|食物|菜|點心)|製成的(食品|點心)|煮成|炒成|煎成|炸成|蒸熟|包餡|傳統食品)')
+NOT_DISH = re.compile(r'^(米|白米|糙米|粟|秫米|麵粉|太白粉|番薯粉|糖|白糖|烏糖|冰糖|鹽|油|豬油|麻油|豆油|醬油|醋|味素|酒|燒酒|茶|茶米|水|滾水|冰塊|卵|雞卵|鴨卵|牛乳|肉|白肉|赤肉|肥肉|三層肉|茶包|冰角|冰箱|火鍋料|菜脯|鹹菜|菜頭|菜瓜|菜豆|菜股|菜園|菜籃|菜刀|菜櫥|菜單|菜店|菜蟲|菜市|菜砧|菜礤|菜鴨|冰山|鐵餅|粉餅|月餅店|餅店|藥丸|藥膏|藥粉|牙膏|雞母皮|雞胿|雞鵤仔車|鴨母|油鍋|火爐|香爐|風爐|烘爐|鼎爐|包飯|大腸|生腸|粉腸仔|豬腸仔|肝𦟪|烏魚鰾|乾|脯|配料|圓仔粞|粿粞|酺|粿酺|餅幼仔|麴|食飯會|冰水|豆餅|肉粽角|肉粽節|粉|鹼|封|包|配|醬)$')
+NOT_DISH_HEAD = re.compile(r'(器具|容器|廚具|餐具|植物|蔬菜名|瓜果類|動物|禽鳥|哺乳|病|比喻|形容|罵人|藥|化妝|清潔|商店|店|攤|添加物|名詞後綴|料理方法|烹調法|細末|的地方|場所|廚房)')
+
+# 菸草（不入飲食）
+TOBACCO = re.compile(r'(香菸|紙菸|菸草|煙草|吸菸|抽菸|抽煙|戒菸|水煙|菸管|菸灰|菸嘴|煙蒂|菸癮|鴉片|大麻)')
+
+# ----- 無釋義詞：詞尾中心語素 -----
+SUFFIX_RULES = [
+    ("昆蟲", re.compile(r'(蟲|蟻|蜂|蝶|蠅|蚊|蟬|蛾|蝨|蜘蛛|蜈蚣|蚯蚓|蟑螂|蟋蟀|螳螂|蜻蜓)$'),
+     re.compile(r'(寄生蟲|害蟲|米蟲|書蟲|懶蟲|可憐蟲|應聲蟲|跟屁蟲|蟲害)')),
+    ("魚類", re.compile(r'(魚|蝦|蟹|蟳|鰻|蚵|蛤|蜆|螺|鯊|鯨|貝|海豚|海龜|海參|海膽|水母|章魚|烏賊|魷魚|花枝|小管)$'),
+     re.compile(r'(魚丸|魚鬆|魚脯|木魚|鱷魚|釣魚|捕魚|飛魚季|螺絲|陀螺|田螺車|寶貝|拷貝|干貝醬)')),
+    ("植物", re.compile(r'(花|草|樹|竹|藤|蘭|菊|梅|蓮|荷|松|柏|榕|楓|椰|蕉|瓜|豆|筍|菇|菌|苗|葉|根|果|薑|蔥|蒜|芋|稻|麥|麻|桃|李|柑|柚|梨|棗|蔗|茶)$'),
+     re.compile(r'(煙花|火花|天花|目花|老花|豆花|雪花|浪花|水花|插花|繡花|印花|校花|交際花|花花|放花|開花|年花|燈花|麵花|蔥花|冬瓜糖|起草|草草|潦草|稿草|根根|樹根|結果|成果|效果|後果|如果|糖果|蘋果汁|果汁|果凍|紅豆湯|豆漿|豆腐|豆乾|茶|喝茶|泡茶|奶茶|紅茶|綠茶|下午茶|苦茶|喫茶|吃茶|食茶|茶葉|大麻|芝麻|麻麻|肉麻|發麻|麻煩)')),
+    ("動物", re.compile(r'(牛|馬|羊|豬|狗|貓|雞|鴨|鵝|鳥|雀|鴿|鷹|鶴|燕|鴉|虎|獅|豹|象|狼|狐|猴|鹿|兔|鼠|蛇|蛙|龜|鱉|熊|鷺|鵝仔)$'),
+     re.compile(r'(鐵馬|木馬|竹馬|車馬|斑馬線|牛仔褲|吹牛|蝸牛|天牛|牽牛|金牛座|牛肉|豬肉|雞肉|鴨肉|雞卵|烤鴨|薑母鴨|鹹水鴨|火雞肉|紙老虎|壁虎|馬虎|海龜|烏龜車|鉛筆盒|老鼠會|滑鼠|雞婆|雞母皮|小鳥依人|菜鳥|老鳥)')),
+    ("天氣", re.compile(r'(雨|風|雷|電|霜|雪|霧|露|雹|颱|晴|寒流|天氣|氣候|氣溫)$'),
+     re.compile(r'(電|風度|風格|作風|颱風眼|屏風|吹風|威風|中風|傷風|風風|看風|順風|放風|通風|兜風|風聲|冷氣|耳邊風|雷電|充電|停電|觸電|來電|電電|露露|揭露|暴露|透露|流露|顯露|曝露|雨衣|雨傘|雪櫃)')),
+    ("天文", re.compile(r'(星|月亮|月娘|太陽|日頭|銀河|宇宙|月球|星座|彗星)$'),
+     re.compile(r'(明星|歌星|影星|球星|救星|零星|壽星|福星|災星|童星|巨星|新星|衛星|火星塞|星星點點|猩猩|笑星|福祿壽星)')),
+    ("地理", re.compile(r'(山|嶺|峰|河|溪|江|湖|海|洋|港|灣|島|嶼|潭|埤|圳|洲|原|谷|岸|崁|坑|田|埔|庄|村|鄉|鎮|都|城)$'),
+     re.compile(r'(冰山|靠山|江山|下山|上山|收山|出山|靠山|人山|火山孝子|河蟹|海海|苦海|人海|腦海|血海|出海|航海|下海|跨海|環島|出港|入港|心田|丹田|油田|種田|查埔|鄉愁|故鄉|老鄉|同鄉|返鄉|下鄉|都市|首都|京都|大都|都會|都是|全都|城府|長城|進城|攻城|傾城|原原|原本|原因|原來|原則|原諒|原理|原始|高原反應|谷底|山谷回音|岸然|上岸|靠岸|坑人|挖坑)')),
+    ("建築", re.compile(r'(厝|屋|樓|廳|亭|廟|寺|宮|堂|院|館|塔|橋|牆|壁|窗|門|閣|殿|棧|埕|房|厝宅|大樓|公寓|別墅|宿舍|倉庫|車站|機場)$'),
+     re.compile(r'(又閣|內閣|閣下|部門|專門|法門|嗓門|肛門|後門|走後門|入門|出門|開門|關門|鎖門|門門|熱門|冷門|冷門貨|油門|車門|快門|閘門|竅門|命門|豪門|名門|佛門|空門|衙門|心房|乳房|票房|廚房|新房|洞房|藥房|帳房|私房|子宮|迷宮|後宮|東宮|南宮|跳樓|上樓|下樓|碰壁|隔壁|面壁|峭壁|絕壁|戈壁|窗口|天窗|同窗|學院|法院|醫院|議院|劇院|戲院|教堂|天堂|課堂|禮堂|佛堂|靈堂|祠堂|廳長|局長|館長|院長|堂兄|堂弟|堂姊|堂妹|過橋|搭橋|鼻橋|天橋下)')),
+    ("服飾", re.compile(r'(衫|褲|裙|鞋|襪|帽|巾|襖|袍|袖|領帶|手套|圍巾|戒指|耳環|項鍊|手環|手鐲|首飾|髮夾|皮帶|腰帶|旗袍|西裝|制服|外套|背心|內衣|雨衣)$'),
+     re.compile(r'(毛巾|抹布|手巾|面巾|桌巾|餐巾|頭帽|戴帽|扣帽子|穿鞋|拖鞋族|領袖|衣衫襤褸)')),
+    ("菜餚", DISH_END, re.compile(r'(鐵餅|粉餅|冰山|冰箱|冰冷|冰角|乾冰|溜冰|滑冰|冰雪|湯匙|熱湯|喝湯|茶包|紅包|錢包|皮包|背包|書包|包包|打包|承包|外包|紙包|麵包車|包裹|菜鳥|菜市|菜刀|鍋爐|火爐|香爐|鍋子|火鍋料|雞|鴨|醬油|果醬|膏藥|牙膏|藥膏|炒作|炒股|炒地皮|炒魷魚|煎熬|封面|封信|密封|信封|查封|捲髮|試捲|考捲|膠捲|席捲|捲入|丸子頭|藥丸|彈丸|脯|酥麻|點心思|小吃店|料理店)')),
+    ("飲食", re.compile(r'(酒|茶|汁|乳|奶|咖啡|飲料|可樂|汽水|啤酒|米|麥|鹽|糖|醋|醬油|麻油|味素|調味料|佐料)$'),
+     re.compile(r'(酒窟|酒窩|喝酒|醉酒|敬酒|戒酒|陪酒|奶奶|乳房|母乳期|米酒頭|蝦米|開洋|玉米田|糖尿|糖衣|茶几|茶壺|茶杯|喫茶店|奶嘴|奶瓶|鹽酸|鹽水|硫酸鹽)')),
+    ("身體", re.compile(r'(病|症|痛|傷|瘡|癌|炎|疹|頭|目|耳|鼻|喙|嘴|舌|齒|牙|面|臉|頸|肩|手|掌|指|胸|腹|肚|腰|腿|跤|骨|血|皮|毛|髮|肝|肺|胃|腸|腎|心臟|眼睛|眼|藥)$'),
+     re.compile(r'(日頭|石頭|頭頭|饅頭|芋頭|菜頭|蒜頭|碼頭|街頭|山頭|源頭|鐘頭|念頭|苦頭|甜頭|派頭|噱頭|老頭|開頭|起頭|盡頭|龍頭|車頭|船頭|埠頭|橋頭|角頭|頭目|題目|節目|項目|目目|科目|數目|名目|面目|耳目|要目|條目|目錄|木耳|銀耳|鼻鼻|喙鼻|黃牙|象牙|月牙|牙刷|牙膏|表面|畫面|路面|桌面|版面|場面|全面|片面|方面|麵|對面|地面|水面|檯面|局面|裡面|外面|上面|下面|前面|後面|手手|水手|高手|好手|老手|新手|對手|助手|兇手|歌手|選手|國手|射手|扒手|人手|插手|動手|著手|分手|拿手|順手|一手|二手|手手|指指|手指甲|戒指|開胸|心腹|酒肚|吃骨|排骨|骨董|血汗|輸血|心血|熱血|冷血|皮皮|表皮|樹皮|地皮|書皮|陳皮|頑皮|調皮|俏皮|毛毛|羽毛|眉毛|寒毛|藥頭|彈藥|火藥|炸藥|農藥|毒藥|藥藥|中藥行|西藥房|傷心|悲傷|憂傷|感傷|哀傷|損傷|中傷|心痛|悲痛|哀痛|頭痛人物)')),
+    ("文藝", re.compile(r'(歌|曲|戲|詩|詞|畫|琴|鼓|鑼|笛|簫|琵琶|二胡|棋|牌|舞|樂|劇|球|賽|書法|小說|文學)$'),
+     re.compile(r'(計畫|規畫|策畫|企畫|比畫|刻畫|畫畫|彎曲|委曲|歪曲|扭曲|曲曲|調調|門牌|招牌|車牌|名牌|品牌|紅牌|正牌|王牌|金牌|銀牌|銅牌|獎牌|牌牌|攤牌|老牌|明牌|快樂|歡樂|娛樂|享樂|樂樂|音樂系|眼球|地球|氣球|足球場|籃球場|電燈泡|血球|眼珠|詞彙|台詞|致詞|歌詞|代名詞|賽車場|比賽場)')),
+    ("器物", re.compile(r'(車|船|舟|機|刀|劍|斧|鋸|錘|釘|針|桌|椅|床|櫥|櫃|箱|籠|籃|桶|盆|碗|盤|杯|壺|鼎|灶|燈|扇|傘|鎖|鐘|錶|鏡|梳|筆|紙|尺|秤|繩|索|網|袋|瓶|罐|甕|缸|爐|鍋|匙|箸|筷|鏈|輪|帆|器|具|儀|架|台|墊|枕|被|蓆)$'),
+     re.compile(r'(坐車|搭車|開車|騎車|塞車|暈車|堵車|下車|上車|飛機場|心機|危機|轉機|時機|生機|動機|商機|司機|手機殼|投機|殺機|玄機|契機|有機|無機|隨機|專機|班機|戰機|乘機|伺機|頭殼|拍桌|上床|起床|臨床|病床|河床|溫床|船長|開刀|一刀|讀書|枕頭山|被告|被害|被迫|被動|棉被套|紙條|報紙|筆記|筆試|主筆|親筆|大筆|手筆|伏筆|尺寸|英尺|公尺|網路|上網|法網|情網|落網|漏網|魚網|網站|器官|機器人|器量|大器|成器|武器庫|兵器|容器|具體|工具人|道具|面具|家具店|輪流|輪胎皮|年輪|輪迴|輪到|一輪|台詞|台灣|上台|下台|舞台|講台|平台|後台)')),
+]
+
+
+def sense_heads(defi):
+    """回傳 [(義項詞性, 詞頭說明)]，詞頭為該義項前兩句；略過反義詞包裝與附註"""
+    out = []
+    if not defi or defi.startswith('【'):
+        return out
+    for s in defi.split('；'):
+        s = s.strip()
+        if not s:
+            continue
+        m = re.match(r'^\(([^)]*)\)\s*', s)
+        spos = m.group(1) if m else ''
+        body = s[m.end():] if m else s
+        if '之反義詞' in body:
+            continue
+        body = re.sub(r'（同「[^」]*」）', '', body)
+        sents = [x for x in re.split(r'[。]', body) if x.strip()]
+        out.append((spos, '。'.join(sents[:2]) + '。'))
+    return out
+
+
+def classify_word(hanji, tailo, raw_cat, pos, defi, word_type=''):
+    raw_cat = (raw_cat or '').strip()
+    pos = pos or ''
+    defi = defi or ''
+    hanji = hanji or ''
+    raw_list = [x.strip() for x in raw_cat.split(',') if x.strip()]
     cats = set()
-    
-    # 1. 昆蟲 (昆蟲、節肢動物如蜘蛛、蜈蚣、蠍子、蚯蚓等，嚴謹排除疾病、器具、玩具、哺乳動物)
-    if not re.search(r'(病名|傳染病|耳鳴|竹蜻蜓|玩具|穿山甲|哺乳類|魚類|鳥類|禽鳥|香草|植物名|防蚊|驅蚊|蚊香|蒼蠅拍|蒼蠅紙|碟狀器具|桌罩|細齒梳|梳子|遊行隊伍)', defi):
-        if "昆蟲類" in raw_cat:
-            if hanji not in ("嗚", "拍摔", "無時閒"):
-                cats.add("昆蟲")
-        elif ("名詞" in pos or not pos) and re.search(r'(昆蟲名|昆蟲類|節肢動物|蜘蛛|蜈蚣|螳螂|蜻蜓|蝴蝶|螢火蟲|蟋蟀|螻蛄|螞蟻|白蟻|蜜蜂|虎頭蜂|黃蜂|蟑螂|蚊子|蒼蠅|果蠅|知了|蟬|毛毛蟲|毛蟲|菜蟲|蠶蛹|蠶繭|跳蚤|頭蝨|木蝨|壁蝨|椿象|金龜子|象鼻蟲|天牛|獨角仙|鍬形蟲|孑孓|水黽|龍蝨|衣魚|書蟲|蛀蟲|蚯蚓)', defi):
-            if not re.search(r'(海中的節肢動物|甲殼類|蝦|蟹|蟳|鱟|比喻|形容)', defi):
-                cats.add("昆蟲")
 
-    # 2. 魚類 (魚類、海鮮、蝦蟹貝類、水產海洋生物，排除純動詞、魚塭、禽鳥)
-    if ("名詞" in pos or not pos):
-        if not re.search(r'(養殖魚池|池塘|禽鳥類|鳥類|器具|釣具|漁網|船隻|菜名|一道菜|湯品)', defi):
-            if "魚蝦海獸" in raw_cat:
-                if hanji not in ("八卦", "反肚"):
-                    cats.add("魚類")
-            elif re.search(r'(魚名|魚類|海水魚|淡水魚|水產|海產|蝦類|蟹類|貝類|軟體動物|頭足類|甲殼類|棘皮動物|腔腸動物|刺絲胞動物|鯨魚|海豚|海龜|鯊魚|水母|烏賊|章魚|花枝|小管|鎖管|魷魚|蚵仔|牡蠣|蛤蜊|文蛤|九孔|鮑魚|海膽|海參|石斑|虱目魚|土魠|白帶魚|鰻魚|鱸魚|鯽魚|鰱魚|鯉魚|鮪魚|鮭魚|鯧魚|竹筴魚|比目魚|彈塗魚|河豚|泥鰍|鱔魚|田螺)', defi):
-                if not re.search(r'(器官|角質或骨質|鳥獸蟲魚|比喻|形容)', defi):
-                    cats.add("魚類")
+    # ---------- 0. 附錄 ----------
+    if word_type == '附錄' or (raw_list and any('首字' in x or x == '全部' for x in raw_list)):
+        if any('首字' in x for x in raw_list) or '全部' in raw_list or hanji.endswith('。'):
+            return ["言語"]
+        if '百家姓' in defi:
+            return ["其他"]
+        if '廟宇名' in defi or '廟宇' in raw_list:
+            return ["民俗", "建築"]
+        if '文教處所' in raw_list or '文教處所' in defi:
+            return ["建築", "文藝"]
+        if '節氣' in raw_list:
+            return ["天氣", "時空"]
+        if '站名' in defi or any(STATION_RAW_RE.search(x) for x in raw_list):
+            return ["建築", "器物"]
+        if ('附錄－地名' in defi or '舊地名' in raw_list
+                or any(ADMIN_PLACE_RAW_RE.search(x) for x in raw_list)):
+            return ["地理"]
+        # 外來詞等：落入一般流程
 
-    # 3. 菜餚 (熟食料理、臺灣小吃、傳統小吃、佳餚羹湯、糕餅點心、飯麵菜餚)
-    is_dish = False
-    if not pos or "名詞" in pos:
-        if not any(k in raw_cat for k in ['魚蝦海獸', '蔬果作物', '花草樹木', '禽類', '獸類', '昆蟲類', '飲食物具', '生活用品', '生理構造', '傷疾病痛']) or re.search(r'(菜餚|小吃|湯品|糕點|點心|做成的一道菜)', defi):
-            if not re.search(r'^\s*\(名詞\)\s*(哺乳動物|禽鳥類|鳥類|昆蟲|節肢動物|瓜果類|根莖類|葉菜類|草本|木本|常綠|落葉|一年生|多年生|果樹|農作物|淡水魚|海水魚|貝類|魚類|魚名|植物名|蔬菜名|器官|廚具|餐具|容器|節日)', defi):
-                if not re.search(r'(調味料|佐料|香料|菸草|香菸|酒類|茶葉|生米|澱粉|勾芡用|食用油|高梁酒|葡萄酒|啤酒|米酒|汽水|果汁|咖啡)', defi) or re.search(r'(菜餚|小吃|湯品|糕點|做成的一道)', defi):
-                    if '食物、飲料、煙酒' in raw_cat:
-                        if (re.search(r'(飯|糜|粥|麵|米粉|冬粉|粿|糕|餅|粽|圓|湯|羹|丸|包|餃|扁食|卷|捲|腸|脯|鬆|乾|酥|炸|煎|炒|滷|炕|封|燉|湯圓|麻糍|豆花|豆腐|豆乾|豆皮|油條|燒餅|刈包|割包|潤餅|春捲|碗粿|米粩|麻粩|寸棗|雙胞胎|甜甜圈|麵包|蛋糕|冰|枝仔冰|仙草|愛玉|布丁|壽司|便當|菜|點心|小吃|料理|菜餚|火腿|香腸|鹹肉|臘肉)', hanji)
-                            or re.search(r'(菜餚|小吃|糕點|點心|湯品|米食|麵食|甜品|甜食|粥品|料理|做成的食品|製成的食品|蒸熟|煮熟|油炸|煎成|炒熟|烘烤|包餡|傳統食品)', defi)):
-                            if not re.search(r'^(米|白米|糙米|粟|秫米|麵粉|太白粉|番薯粉|糖|白糖|烏糖|冰糖|赤砂|鹽|油|豬油|麻油|豆油|醬油|醋|味素|酒|燒酒|茶|茶米|薰|紙薰|水|滾水|冰塊|卵|雞卵|鴨卵|乳|牛乳|母乳|肉|白肉|赤肉|肥肉|三層肉|肉皮|肉骨|肉絲|豬菜|餅店)$', hanji):
-                                is_dish = True
-                    else:
-                        if re.search(r'(菜餚|臺灣小吃|地方小吃|傳統小吃|傳統點心|糕餅點心|一道菜|名菜|湯品|羹湯|麵食|米食)', defi):
-                            if not re.search(r'(器具|工具|桌罩|廚房|比喻)', defi):
-                                is_dish = True
-                        elif re.search(r'(滷肉飯|爌肉飯|炕肉飯|雞肉飯|米粉炒|炒米粉|蚵仔煎|蚵仔麵線|鼎邊蚖|鼎邊趖|肉圓|碗粿|草仔粿|紅龜粿|菜頭粿|油炸粿|筒仔米糕|潤餅|春捲|割包|刈包|四神湯|下水湯|豬血湯|肉羹|魷魚羹|土魠魚羹|扁食|水餃|肉包|菜包|肉粽|鹼粽|菜粽|薑母鴨|麻油雞|燒酒雞|羊肉爐|五柳居|菜脯卵|菜脯蛋|豆花|米篩目|米苔目)', hanji):
-                            is_dish = True
-    if is_dish:
-        cats.add("菜餚")
+    heads = sense_heads(defi)
+    noun_heads = [h for p, h in heads if (not p or '名詞' in p)]
+    all_heads_txt = ' '.join(h for _, h in heads)
+    is_noun = ('名詞' in pos) or (not pos)
+    only_verb_adj = pos and '名詞' not in pos
 
-    # 4. 天氣 (氣候、天候、氣溫、落雨、颳風、雷電、霜雪、雺霧、風颱、天陰、晴天、節氣)
-    if "氣候溫度" in raw_cat or "節氣" in raw_cat:
-        cats.add("天氣")
-    elif "自然現象" in raw_cat and re.search(r'(風|雨|雷|電|雲|霜|雪|霧|露|雹|晴|陰|寒|熱|氣溫|天時|氣候|落雨|天光|日曝|乾旱|風颱)', defi + hanji):
-        if not re.search(r'(沙石地|江河中)', defi):
-            cats.add("天氣")
-    elif re.search(r'(天氣|天候|氣候|氣溫|下雨|落雨|降雨|颳風|風吹|打雷|閃電|下雪|霜雪|大霧|濃霧|晨霧|晴天|陰天|好天|寒流|冷氣團|風颱|颱風|西北雨|乾旱|梅雨|天時|氣溫|天陰|雷陣雨)', defi):
-        if not re.search(r'(衣服|遮蔽|阻擋|防風|心理|情緒|病名|器具|中暑)', defi):
-            cats.add("天氣")
-    elif re.search(r'^(風|雨|雷|電|霜|雪|霧|露|雺|霰|雹|晴|陰|落雨|出日頭|風颱|好天|歹天|天光|西北雨|寒天|熱天)', hanji) and re.search(r'(天氣|氣候|自然現象|降水|風力|溫度)', defi):
-        cats.add("天氣")
-
-    # 5. 動物 (哺乳、走獸、禽鳥、兩棲爬蟲，排除純昆蟲與純魚蝦)
-    if any(k in raw_cat for k in ["禽類", "獸類", "爬蟲、兩棲類", "其他動物"]):
-        if "昆蟲" not in cats and "魚類" not in cats:
+    # ---------- 1. 義項詞頭分類學標記（最可靠） ----------
+    for h in noun_heads:
+        if TAXO_BLOCK.search(h):
+            continue
+        if TAXO_INSECT.search(h) and "魚蝦海獸" not in raw_list and not re.search(r'(甲殼|海中|蝦|蟹|水生)', h):
+            cats.add("昆蟲")
+        elif TAXO_FISH.search(h) and "昆蟲類" not in raw_list:
+            cats.add("魚類")
+        elif TAXO_PLANT.search(h):
+            cats.add("植物")
+        elif TAXO_ANIMAL.search(h) and "昆蟲類" not in raw_list and ("魚蝦海獸" not in raw_list or hanji == "龜") and "生理構造" not in raw_list:
             cats.add("動物")
-    elif re.search(r'(哺乳動物|哺乳類|鳥類|鳥名|禽類|野獸|家畜|家禽|兩棲類|爬蟲類|爬蟲動物|獸名|蛇類|青蛙|蟾蜍|狗|貓|水牛|黃牛|乳牛|馬|羊|豬|鹿|猴|虎|獅|豹|象|狼|狐狸|兔|鼠|鴨|鵝|雞|鴿|雀|鵰|雁|鶴|老鷹|八哥|綠繡眼|白頭翁|穿山甲)', defi):
-        if "昆蟲" not in cats and "魚類" not in cats:
-            if not re.search(r'(菜餚|湯品|小吃|做成的食品|器具|工具|節日|星座)', defi):
+
+    # ---------- 2. 原始分類（具體） ----------
+    for rc in raw_list:
+        t = STRONG_RAW.get(rc)
+        if not t:
+            continue
+        # 實物類分類只給名詞
+        if t in ("建築", "器物", "服飾", "植物", "動物", "魚類", "昆蟲", "地理") and only_verb_adj:
+            continue
+        if t == "建築" and cats & {"植物", "動物", "昆蟲", "魚類"}:
+            continue
+        if t == "建築" and re.search(r'^(枝骨|骨塊|口|局|台)$', hanji):
+            continue
+        if rc == "婚喪喜慶" and hanji in ("人客",):
+            continue
+        if rc == "宗族、家庭" and hanji in ("牛",):
+            continue
+        if rc == "天文" and hanji in RAW_ASTRONOMY_EXCLUDE:
+            continue
+        if rc == "魚蝦海獸" and hanji in ("龜",):
+            continue
+        if rc == "昆蟲類" and hanji in RAW_INSECT_EXCLUDE:
+            continue
+        if rc == "反應、表情" and re.search(r'(液體|鼻息聲|打呼|排泄|淚水|口水|噴嚏|汗|打嗝)', all_heads_txt):
+            cats.add("身體")
+            continue
+        if rc in ("醫療保健", "傷疾病痛") and (cats & {"植物", "動物", "魚類", "昆蟲"}):
+            continue
+        if rc in ("農林業", "漁牧業") and re.search(r'(農具|漁網|漁具|器具|工具)', all_heads_txt):
+            cats.add("器物")
+            continue
+        if rc in ("戲劇、音樂", "文學、藝術") and hanji in RAW_ART_EXCLUDE:
+            if hanji in RAW_ART_TOOL_MOVE:
+                cats.add("器物")
+                if hanji in ("木魚", "嘓魚"):
+                    cats.add("民俗")
+            continue
+        if rc == "廟宇":
+            cats.add("建築")
+        cats.add(t)
+
+    # 傳統節慶（時間節令 + 節慶/誕辰/祭祀釋義 → 民俗 + 時空）
+    if "時間節令" in raw_list and FESTIVAL_DEF_RE.search(all_heads_txt):
+        cats.add("民俗")
+        cats.add("時空")
+
+    # 其他動物：節肢/環節動物歸昆蟲
+    if "其他動物" in raw_list and is_noun:
+        if re.search(r'(節肢動物|環節動物|蜘蛛|蜈蚣|蚯蚓|蠍)', all_heads_txt):
+            cats.add("昆蟲")
+        elif not cats & {"昆蟲", "魚類"}:
+            if re.search(r'(寄生|蟲)', all_heads_txt):
+                cats.add("昆蟲")
+            else:
                 cats.add("動物")
 
-    # 6. 植物 (花草樹木、蔬果、農作、林木、中藥植物)
-    if any(k in raw_cat for k in ["花草樹木", "蔬果作物", "植物形體、狀態"]):
-        cats.add("植物")
-    elif re.search(r'(植物名|草本|木本|樹木|花卉|農作物|果樹|灌木|喬木|蔬菜名|蕨類|菌類|野草|花名|草名|樹名|種植物|落葉植物|多年生草本|一年生草本|常綠喬木|常綠灌木)', defi):
-        cats.add("植物")
-
-    # 7. 飲食 (食材原料、飲品、酒水、茶葉、米糧、調味料、滋味口感)
-    if any(k in raw_cat for k in ["食物、飲料、煙酒", "飲食物具", "飲食行為"]):
-        cats.add("飲食")
-    elif re.search(r'(食品|食材|原料|米糧|穀物|調味|醬油|鹽|糖|醋|酒|茶|飲料|果汁|咖啡|吃喝|吞嚥|味道|酸甜苦辣|滋味|烹調法)', defi):
-        cats.add("飲食")
-
-    # 8. 心情 (情緒、心境、情感、喜怒哀樂憂思驚恐、意志膽量、相思恩愛)
-    if any(k in raw_cat for k in ["心理活動", "心理狀態", "個性風格", "氣質態度", "反應、表情"]):
-        cats.add("心情")
-    elif re.search(r'(心情|心境|情緒|喜愛|歡喜|高興|憤怒|發脾氣|傷心|悲傷|思念|想念|擔憂|煩惱|害怕|驚嚇|驚恐|恐懼|勇敢|大膽|膽量|膽識|膽子|膽小|害羞|羞恥|慚愧|後悔|心酸|相思|留戀|著急|心急|得意|失望|絕望|放心|安心|激動|佩服|心痛|痛心|快活|痛苦|怨恨|吃醋|嫉妒|羨慕|牽掛|情深|恩愛|志氣)', defi):
-        cats.add("心情")
-
-    # 9. 身體 (器官、五官、肢體、骨骼、生理、健康、傷病)
-    if any(k in raw_cat for k in ["生理構造", "傷疾病痛", "醫療保健"]):
-        cats.add("身體")
-    elif re.search(r'(人體|身體|器官|骨骼|肌肉|五官|頭部|面部|手部|腳部|胸部|腹部|內臟|心臟|肺|肝|胃|腸|血液|皮膚|毛髮|指甲|生病|疾病|傷口|疼痛|症狀|醫藥|診斷|針灸)', defi):
-        cats.add("身體")
-
-    # 10. 服飾 (衣冠鞋襪、布帛、首飾、梳妝打扮)
-    if any(k in raw_cat for k in ["衣帽鞋襪", "珠寶飾品", "縫紉洗熨", "理容、化妝"]):
-        cats.add("服飾")
-    elif re.search(r'(衣服|服飾|衣著|上衣|褲子|裙子|鞋子|襪子|帽子|頭巾|圍巾|手套|鈕扣|布料|絲綢|刺繡|項鍊|耳環|戒指|手鐲|髮簪|梳妝|打扮|化妝|穿著|裁縫)', defi):
-        cats.add("服飾")
-
-    # 11. 建築 (房屋、屋舍、門窗、庭院、磚瓦、宮廟、亭臺)
-    if any(k in raw_cat for k in ["建築物、結構", "居住環境", "房屋租賃、搬遷", "道路、橋梁"]):
-        cats.add("建築")
-    elif re.search(r'(房屋|建築|住宅|屋宇|樓房|廳堂|房間|門窗|門楣|屋頂|瓦片|階梯|樑柱|柱子|牆壁|庭院|圍牆|欄杆|走廊|古厝|宮廟|寺廟|祠堂|亭仔腳)', defi):
-        cats.add("建築")
-
-    # 12. 地理 (山川、河海、港灣、田莊、地形、島嶼)
-    if any(k in raw_cat for k in ["地理", "山脈", "河川", "海港", "舊地名"]):
-        cats.add("地理")
-    elif re.search(r'(山嶺|山峰|山脈|山坡|河流|河川|海港|港口|海洋|海岸|海邊|湖泊|池塘|島嶼|平原|山谷|溪流|水圳|海灘|田野|田莊|鄉村|城鎮|地勢|地形)', defi):
-        cats.add("地理")
-
-    # 13. 天文 (日月星辰、宇宙天象、天頂，排除單純時間方位或疾病眼鏡)
-    if "天文" in raw_cat:
-        cats.add("天文")
-    elif re.search(r'(太陽系|日頭|月亮|月娘|月球|星星|星宿|星群|銀河|天頂|天象|星座|彗星|日蝕|月蝕|晨曦|朝霞|夕陽|流星|北極星|北斗星)', defi):
-        if not re.search(r'(眼鏡|墨鏡|中暑|病症|方位名)', defi):
-            cats.add("天文")
-
-    # 14. 人生 (家庭、宗族、父母兄弟、夫妻婚姻、生老病死、歲月光陰)
-    if any(k in raw_cat for k in ["宗族、家庭", "稱謂輩分", "性別、婚姻", "生養老死", "地位、身世、背景"]):
-        cats.add("人生")
-    elif re.search(r'(祖先|祖父|祖母|父母|父親|母親|兄弟|姊妹|夫妻|丈夫|妻子|兒女|兒子|女兒|孫子|孫女|親戚|宗族|結婚|婚姻|嫁娶|懷孕|生產|生兒育女|壽命|養育|年老|去世|死亡|身世|光陰|一生|歲月)', defi):
-        cats.add("人生")
-
-    # 15. 民俗 (信仰、節慶、神明、祭拜、普渡、籤詩符咒、民間習俗)
-    if any(k in raw_cat for k in ["神明、鬼怪、教派", "神職、神巫、信徒", "廟宇", "婚喪喜慶"]):
-        cats.add("民俗")
-    elif re.search(r'(神明|神祇|媽祖|土地公|王爺|關公|佛祖|觀音|鬼神|魂魄|神仙|拜拜|祭祀|祭拜|進香|香火|普渡|普度|中元|中秋|端午|過年|春節|作醮|抽籤|算命|卜卦|收驚|符咒|安太歲|民俗|信仰|道教|佛教|禁忌)', defi):
-        cats.add("民俗")
-
-    # 16. 文藝 (唸歌相褒、歌仔戲、布袋戲、南管北管、音樂樂器、詩詞戲曲、遊藝)
-    if any(k in raw_cat for k in ["文學、藝術", "戲劇、音樂", "休閒、娛樂", "體育、運動"]):
-        cats.add("文藝")
-    elif re.search(r'(歌仔戲|唸歌|相褒|南管|北管|布袋戲|皮影戲|曲調|七字調|都馬調|音樂|樂器|二胡|月琴|琵琶|笛子|鑼鼓|戲曲|唱腔|歌曲|詩詞|文章|書法|繪畫|繪圖|下棋|遊藝|陣頭)', defi):
-        cats.add("文藝")
-
-    # 17. 器物 (日常器具、農具生產工具、家具器皿、車舟交通工具)
-    if any(k in raw_cat for k in ["生活用品", "生產工具", "相關器具、活動", "交通、運輸"]):
-        cats.add("器物")
-    elif re.search(r'(器具|工具|農具|家具|器皿|容器|桌椅|刀剪|鍋碗|箱籠|車輛|船隻|繩索|籃子|扁擔|燈具|鐘錶|鏡子|鎖頭)', defi):
-        cats.add("器物")
-
-    # 18. 社會 (行業職業、政治官職、商業買賣、法律軍事、學校教育)
-    if any(k in raw_cat for k in ["國家、社會、民眾", "政治", "法律", "軍事", "商業", "錢財資產", "教育、學術", "軍公教業", "服務業及其他", "組織團體"]):
-        cats.add("社會")
-    elif re.search(r'(職業|行業|工匠|商人|官員|軍人|教師|學生|警察|醫生|買賣|交易|金錢|價格|薪水|法院|法律|監獄|政府|國家|百姓|軍隊|戰鬥|學校|功課|考試)', defi):
-        cats.add("社會")
-
-    # 19. 動作 (動態行為、肢體活動、感官操作)
-    if any(k in raw_cat for k in ["一般動詞-活動動詞", "一般動詞-行為動詞", "肢體動作", "感官動作", "生活勞動"]) or "動詞" in pos:
-        cats.add("動作")
-    elif re.search(r'(動作|移動|行走|奔跑|跳躍|攀爬|提拿|抓取|搬運|打擊|推拉|觸摸|觀看|聆聽|品嚐|嗅聞|說話|喊叫|操作|製作|修理|打掃|工作)', defi):
-        cats.add("動作")
-
-    # 20. 狀態 (性質、外貌、形容、色彩、大小、速度、特質)
-    if any(k in raw_cat for k in ["性質、程度", "形貌、體積", "體態樣貌", "顏色、氣味", "境況、狀態-擬人", "境況、狀態-擬物", "一般動詞-靜態動詞"]) or "形容詞" in pos:
-        cats.add("狀態")
-    elif re.search(r'(外貌|形態|大小|形狀|長短|高矮|肥瘦|粗細|顏色|氣味|滋味|溫度|速度|明暗|硬軟|深淺|乾濕|整齊|混亂|貧富|好壞|美醜)', defi):
-        cats.add("狀態")
-
-    # 21. 言語 (講話、口語、相褒、俗諺、應對、語氣詞)
-    if any(k in raw_cat for k in ["語言、文字、符號", "交際應酬", "詈語", "待人處事"]) or "副詞" in pos or "助詞" in pos or "嘆詞" in pos:
-        cats.add("言語")
-    elif re.search(r'(說話|交談|言語|對話|聊天|商量|回答|質問|吩咐|交代|叮嚀|責罵|稱讚|嘲笑|俗語|諺語|歇後語|成語|口頭禪|招呼|客套|招呼用語)', defi):
-        cats.add("言語")
-
-    # 22. 時空 (時間節氣、早晚、季節、年歲、方位、方向)
-    if any(k in raw_cat for k in ["時間節令", "空間方位"]):
-        cats.add("時空")
-    elif re.search(r'(時間|年代|年份|月份|日期|時刻|早晨|早起|中午|下晡|傍晚|夜晚|暗暝|半夜|過去|現在|未來|從前|方才|剛才|春季|夏季|秋季|冬季|春天|夏天|秋天|冬天|東方|西方|南方|北方|上面|下面|前面|後面|左邊|右邊|內部|外部)', defi):
-        cats.add("時空")
-
-    # 23. 針對無定義之詞目（如臺華共同詞或近反義詞）以漢字詞素精準歸類
-    if not cats and len(hanji) >= 2:
-        if re.search(r'(蜻蜓|蝴蝶|蜜蜂|虎頭蜂|黃蜂|螞蟻|白蟻|蟑螂|虼蚻|蟋蟀|螳螂|螢火蟲|火金蛄|草蜢|蚊仔|蠓仔|胡蠅|蒼蠅|果蠅|毛毛蟲|刺毛蟲|菜蟲|蛀蟲|米蟲|金龜|水龜|筍龜|杜伯|杜猴|杜蚓|蚯蚓|蜈蚣|蜘蛛|蟧蜈|田嬰|尾蝶|木蝨|狗蝨|跳蚤|虼蚤)', hanji):
-            cats.add("昆蟲")
-        elif re.search(r'(魚|蝦|蟳|蟹|鰻|鯖|鮭|鮫|鰱|鯽|鯧|魠|魩|蚵|蜆|蛤|蚌|螺|魷|鱟|鱘|花枝|小管|鎖管|烏賊|章魚|海參|海膽|水母|九孔|海豚)', hanji) and not re.search(r'(魚丸|魚脯|魚乾|魚翅|釣|塭)', hanji):
-            cats.add("魚類")
-        elif re.search(r'(飯|糜|粥|麵|米粉|冬粉|粿|糕|餅|粽|湯|羹|丸仔|肉丸|魚丸|貢丸|包仔|肉包|菜包|割包|刈包|水餃|煎餃|扁食|餛飩|春捲|潤餅|雞卷|蝦捲|香腸|米腸|粉腸|肉燥|肉圓|碗粿|米苔目|米篩目|鼎邊趖|蚵仔煎|豆花|豆腐|豆乾|油條|燒餅|麻糍|麻粩|米粩|枝仔冰|剉冰|四神湯|下水湯|排骨酥|肉乾|肉脯|肉酥|肉鬆|火腿|便當|壽司|點心|包餡)', hanji):
-            cats.add("菜餚")
-        elif re.search(r'(天氣|天時|好天|歹天|陰天|烏陰|落雨|西北雨|陣雨|風雨|三八雨|風颱|颱風|透風|大風|春風|東風|北風|海風|冷風|寒流|大寒|大熱|寒天|熱天|大旱|霜雪|落雪|雺霧|大霧|拍雷|雷公|爍爁|閃電|出日頭|日曝|回南)', hanji):
+    # 自然現象 → 天氣（需真正天氣字）
+    if "自然現象" in raw_list and re.search(r'(風|雨|雷|電|雲|霜|雪|霧|露|雹|晴|陰|寒|熱|旱|颱|天)', hanji):
+        if not re.search(r'(電燈|電話|電視|地震)', hanji):
             cats.add("天氣")
-        elif re.search(r'(日頭|月娘|月球|月眉|星|銀河|天文|太空|日蝕|月蝕|流星)', hanji):
-            cats.add("天文")
-        elif re.search(r'(花|草|樹|木|竹|葉|藤|林|果|豆|瓜|菜|筍|菇|蘭|菊|梅|蓮|荷|桃|李|柑|柚|檨|蕉|梨|棗|蔗|稻|粟|麥|麻|蒜|蔥|薑|椒|芋|番薯|土豆|九芎)', hanji):
-            cats.add("植物")
-        elif re.search(r'(牛|馬|羊|豬|狗|貓|雞|鴨|鵝|鳥|雀|鴿|鷹|鶴|燕|鴉|虎|獅|豹|象|狼|狐|猴|鹿|兔|鼠|蛇|蛙|水雞|田雞|蟾蜍|肚胿|蝌蚪|龜|鱉)', hanji):
-            cats.add("動物")
-        elif re.search(r'(心|情|愛|恨|怒|喜|樂|悲|哀|愁|思|念|驚|恐|怕|膽|羞|見笑|鬱|悶|煩|惱|怨|妒|欣羨|孤單|寂寞|快活|艱苦|痛苦|心酸|心痛|毋甘|爽快|歡喜|得意|失望|絕望|後悔|安心|放心)', hanji):
-            cats.add("心情")
-        elif re.search(r'(衫|褲|裙|鞋|襪|帽|巾|襖|袍|領|袖|布|絲|綢|緞|梳|妝)', hanji):
-            cats.add("服飾")
-        elif re.search(r'(厝|屋|房|廳|門|窗|壁|牆|柱|樑|瓦|磚|樓|亭|廟|宮|寺|堂|院|埕|橋)', hanji):
-            cats.add("建築")
-        elif re.search(r'(山|海|河|溪|江|湖|池|潭|港|灣|島|嶼|田|園|埔|崙|嶺|谷|洞|坡|岸)', hanji):
-            cats.add("地理")
-        elif re.search(r'(頭|目|耳|鼻|喙|口|舌|齒|面|臉|頷|頸|肩|手|掌|指|胸|腹|肚|腰|尻川|跤|腿|骨|血|皮|毛|肝|肺|胃|腸|腎|病|痛|傷|醫|藥)', hanji):
-            cats.add("身體")
-        elif re.search(r'(父|母|爸|媽|公|嬤|祖|兄|弟|姊|妹|夫|妻|某|翁|囝|兒|女|孫|親|戚|家|族|婚|嫁|娶|生|老|死|壽|命)', hanji):
-            cats.add("人生")
-        elif re.search(r'(神|佛|菩薩|媽祖|王爺|土地公|天公|鬼|仙|拜|祭|香|醮|普渡|籤|卦|符|咒|過年|端午|中秋|清明|重陽)', hanji):
-            cats.add("民俗")
-        elif re.search(r'(歌|曲|調|戲|詩|詞|文|書|畫|琴|鼓|鑼|吹|笛|弦|棋|牌|骰)', hanji):
-            cats.add("文藝")
-        elif re.search(r'(刀|劍|斧|鋸|錘|釘|針|線|車|船|轎|桌|椅|床|櫥|箱|籠|籃|桶|盆|碗|盤|杯|壺|鼎|鍋|灶|燈|扇|傘|鎖|鐘|錶)', hanji):
-            cats.add("器物")
-        elif re.search(r'(春|夏|秋|冬|年|月|日|工|暝|暗|早|晡|時|陣|今|昨|明|古|昔|東|西|南|北)', hanji):
-            cats.add("時空")
+
+    # 飲食：食物/飲料（排除菸草、純場所）
+    food_raw = any(x in raw_list for x in ["食物、飲料、煙酒", "飲食行為"])
+    tobacco = bool(TOBACCO.search(all_heads_txt)) or '薰' in hanji
+    if food_raw:
+        if tobacco:
+            if is_noun:
+                cats.add("器物")
+        elif not re.search(r'(店|廳|館|堂|廠|擔|莊|樓|倉|園|山|廍)$', hanji):
+            cats.add("飲食")
+
+    # ---------- 3. 菜餚 ----------
+    if is_noun and not tobacco and not NOT_DISH.search(hanji) and not any(x in raw_list for x in ["生活用品", "生產工具", "飲食物具", "建築物、結構"]):
+        dish_head = any(DISH_HEAD.search(h) and not NOT_DISH_HEAD.search(h) for h in noun_heads)
+        if (food_raw and (DISH_END.search(hanji) or dish_head)) or dish_head:
+            if not cats & {"植物", "動物", "魚類", "昆蟲"} or dish_head:
+                if not any(NOT_DISH_HEAD.search(h) for h in noun_heads) or dish_head:
+                    cats.add("菜餚")
+                    cats.add("飲食")
+
+    # ---------- 4. 寬泛原始分類（僅在無其他具體主題時採用） ----------
+    has_theme = bool(cats & THEMATIC)
+    for rc in raw_list:
+        if rc not in WEAK_RAW or rc in ("食物、飲料、煙酒", "飲食行為", "其他動物", "自然現象"):
+            continue
+        if has_theme:
+            continue
+        t = WEAK_RAW[rc]
+        if rc in ("休閒、娛樂", "體育、運動"):
+            if hanji not in RAW_ENTERTAIN_EXCLUDE:
+                cats.add(t)
+        elif rc == "地理":
+            if is_noun and '方位詞' not in pos:
+                cats.add("地理")
+        elif rc == "居住環境":
+            if is_noun and not only_verb_adj:
+                if re.search(r'(庄|村|鄉|城|市|鎮|郊|田|園|埔|社區|都|區|地)$', hanji):
+                    cats.add("地理")
+                elif re.search(r'(厝|屋|房|樓|埕|院|宮|廳|亭|宅|舍|間)$', hanji):
+                    cats.add("建築")
+        elif rc == "房屋租賃、搬遷":
+            if is_noun and not only_verb_adj:
+                cats.add("社會")
+        elif rc == "道路、橋梁":
+            if is_noun and not only_verb_adj and re.search(r'(路|橋|街|巷|隧|空|溝|堤|圳|道|口|埕|墘|坪)$', hanji) \
+                    and not re.search(r'(中途|半路|沿路|規路|中站|半中途|跤路|港路|山線|海線|門路|出路|後路)', hanji):
+                cats.add("建築")
+        elif rc == "交通、運輸":
+            if is_noun and not only_verb_adj:
+                cats.add("器物")
+        elif rc == "相關器具、活動":
+            if (is_noun and not only_verb_adj
+                    and "時間節令" not in raw_list
+                    and re.search(r'(器|具|物|品|具|板|盤|機|車|船|箱|盒|袋|鏡|刀|針|線|繩|網|布|燈|傘)', all_heads_txt)
+                    and not re.search(r'(卜卦|節日|日子|太陽|地理|風水|人名|牛郎|星座)', all_heads_txt)):
+                cats.add("器物")
+        elif rc == "教育、學術":
+            if "生活用品" in raw_list or re.search(r'(用具|器具|工具|器材|文具|黑板|板擦|書架)', all_heads_txt):
+                cats.add("器物")
+            else:
+                cats.add("社會")
+        elif t:
+            cats.add(t)
+
+    # ---------- 5. 無可靠原始分類時：義項詞頭關鍵字 ----------
+    if not (cats & THEMATIC) and heads:
+        for cat, kw, block in HEAD_KW:
+            if cat == "民俗" and "數詞、量詞" in raw_list and len(hanji) == 1:
+                continue
+            for p, h in heads:
+                first = h
+                if cat in ("建築", "地理", "服飾", "器物", "天文") and p and '名詞' not in p:
+                    continue
+                if kw.search(first) and not (block and block.search(first)):
+                    cats.add(cat)
+                    break
+
+    # ---------- 6. 詞性 → 動作／狀態／言語／時空 ----------
+    if any(x in raw_list for x in ["一般動詞-行為動詞", "一般動詞-活動動詞", "肢體動作", "感官動作", "生活勞動"]):
+        cats.add("動作")
+    elif '動詞' in pos and not ("一般動詞-靜態動詞" in raw_list and '名詞' not in pos):
+        cats.add("動作")
+    if any(x in raw_list for x in ["性質、程度", "形貌、體積", "體態樣貌", "顏色、氣味", "境況、狀態-擬人",
+                                     "境況、狀態-擬物", "境況、狀態-擬事", "一般動詞-靜態動詞", "生活狀況",
+                                     "才智能力", "道德評價"]) or '形容詞' in pos:
+        cats.add("狀態")
+    if '方位詞' in pos:
+        cats.add("時空")
+    if any(x in raw_list for x in ["助詞、嘆詞", "擬聲、擬態"]) or '嘆詞' in pos or '助詞' in pos or '熟語' in pos:
+        cats.add("言語")
+
+    # ---------- 7. 無釋義、無原始分類：詞尾中心語素（僅限無釋義名詞/未標詞性） ----------
+    if not cats and len(hanji) >= 2 and (not defi) and is_noun:
+        for cat, suf, block in SUFFIX_RULES:
+            if suf.search(hanji) and not (block and block.search(hanji)):
+                cats.add(cat)
+                if cat == "菜餚":
+                    cats.add("飲食")
+                break
 
     if not cats:
         cats.add("其他")
-        
     return list(cats)
 
 
@@ -438,18 +543,12 @@ def main():
     conn = sqlite3.connect(db_path)
     c = conn.cursor()
 
-    # Step 1: 先從 kautian.ods 補全近反義詞釋義、分類與 synonyms 表
-    enrich_from_ods(conn)
-    
-    # 確保 words 表有 category_main 欄位
+    restore_and_enrich(conn)
+
     c.execute("PRAGMA table_info(words)")
-    columns = [col[1] for col in c.fetchall()]
-    if "category_main" not in columns:
-        print("Adding category_main column to words table...")
+    if "category_main" not in [col[1] for col in c.fetchall()]:
         c.execute("ALTER TABLE words ADD COLUMN category_main TEXT DEFAULT ''")
-        
-    # 重建 word_categories 表
-    print("Recreating word_categories table...")
+
     c.execute("DROP TABLE IF EXISTS word_categories")
     c.execute("""
         CREATE TABLE word_categories (
@@ -459,68 +558,40 @@ def main():
             category_raw TEXT DEFAULT ''
         )
     """)
-    
-    # 讀取全部詞條
-    print("Fetching all words...")
+
     c.execute("SELECT id, word_type, hanji, tailo, category, pos, definition FROM words")
     words = c.fetchall()
     print(f"Loaded {len(words)} words.")
-    
-    batch_cat_inserts = []
-    batch_word_updates = []
-    batch_def_fallbacks = []
-    
+
+    cat_inserts, word_updates, def_fallbacks = [], [], []
     cat_counts = defaultdict(int)
-    
-    t0 = time.time()
-    for row in words:
-        w_id, word_type, hanji, tailo, raw_cat, pos, defi = row
-        assigned_cats = classify_word(hanji, tailo, raw_cat, pos, defi)
-        
-        # 決定 words.category_main 單一主分類（依照優先順序）
-        primary_cat = "其他"
-        for p in CATEGORY_PRIMARY_PRIORITY:
-            if p in assigned_cats:
-                primary_cat = p
-                break
-                
-        batch_word_updates.append((primary_cat, w_id))
-
-        # 若臺華共同詞或近反義詞仍無釋義，補上簡明標註讓前端與推薦引擎皆可使用
-        if not defi and word_type in ("臺華共同詞", "近反義詞不單列詞目者"):
-            cat_label = "、".join([ac for ac in assigned_cats if ac != "其他"]) or primary_cat
-            fallback_def = f"【{word_type}】{hanji}（領域：{cat_label}）"
-            batch_def_fallbacks.append((fallback_def, w_id))
-        
-        for cat in assigned_cats:
+    for w_id, word_type, hanji, tailo, raw_cat, pos, defi in words:
+        # 先前產生的「【臺華共同詞】X（領域：…）」不可再當釋義（會自我強化錯誤分類）
+        clean_def = '' if (defi or '').startswith('【') else defi
+        assigned = classify_word(hanji, tailo, raw_cat, pos, clean_def, word_type)
+        primary = next((p for p in CATEGORY_PRIMARY_PRIORITY if p in assigned), "其他")
+        word_updates.append((primary, w_id))
+        if (not clean_def) and word_type in ("臺華共同詞", "近反義詞不單列詞目者"):
+            label = "、".join(a for a in assigned if a != "其他") or primary
+            def_fallbacks.append((f"【{word_type}】{hanji}（領域：{label}）", w_id))
+        for cat in assigned:
             cat_counts[cat] += 1
-            batch_cat_inserts.append((w_id, cat, raw_cat or ''))
-            
-    print(f"Classification completed in {time.time() - t0:.2f}s.")
-    print("Inserting into word_categories...")
-    c.executemany("INSERT INTO word_categories (word_id, category_main, category_raw) VALUES (?, ?, ?)", batch_cat_inserts)
-    
-    print("Updating words.category_main...")
-    c.executemany("UPDATE words SET category_main = ? WHERE id = ?", batch_word_updates)
+            cat_inserts.append((w_id, cat, raw_cat or ''))
 
-    if batch_def_fallbacks:
-        print(f"Updating {len(batch_def_fallbacks)} fallback definitions for 臺華共同詞/近反義詞...")
-        c.executemany("UPDATE words SET definition = ? WHERE id = ?", batch_def_fallbacks)
-    
-    # 建立索引以確保雙向查詢效能
-    print("Creating indexes...")
+    c.executemany("INSERT INTO word_categories (word_id, category_main, category_raw) VALUES (?, ?, ?)", cat_inserts)
+    c.executemany("UPDATE words SET category_main = ? WHERE id = ?", word_updates)
+    c.executemany("UPDATE words SET definition = ? WHERE id = ?", def_fallbacks)
     c.execute("CREATE INDEX IF NOT EXISTS idx_wc_main ON word_categories(category_main)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_wc_word ON word_categories(word_id)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_words_cat_main ON words(category_main)")
     c.execute("CREATE INDEX IF NOT EXISTS idx_words_last_rhyme ON words(last_rhyme)")
-    
     conn.commit()
     conn.close()
-    
-    print("\n=== All Categories Rebuilt Successfully ===")
+
+    print("\n=== All Categories Rebuilt ===")
     for cat, cnt in sorted(cat_counts.items(), key=lambda x: -x[1]):
-        print(f"  {cat}: {cnt} 條")
-    print("Done!")
+        print(f"  {cat}: {cnt}")
+
 
 if __name__ == "__main__":
     main()
