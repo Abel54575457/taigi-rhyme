@@ -43,6 +43,7 @@ CATEGORY_ICONS = {
     "社會": "👥",
     "民俗": "🏮",
     "文藝": "📜",
+    "體育": "⚽",
     "動作": "🏃",
     "狀態": "🎨",
     "言語": "💬",
@@ -54,7 +55,7 @@ CATEGORY_ICONS = {
 CATEGORY_ORDER = [
     "天氣", "植物", "動物", "菜餚", "魚類", "昆蟲", "心情",
     "飲食", "地理", "天文", "人生", "身體", "器物", "服飾",
-    "建築", "社會", "民俗", "文藝", "動作", "狀態", "言語",
+    "建築", "社會", "民俗", "文藝", "體育", "動作", "狀態", "言語",
     "時空", "其他"
 ]
 
@@ -1520,14 +1521,21 @@ class RhymeService:
             where_clauses.append("w.pos LIKE ?")
             params.append(f"%{pos}%")
             
+        kw_variants = []
         if keyword:
+            kw_variants = [keyword]
+            kw_alt = keyword.replace('臺', '台') if '臺' in keyword else keyword.replace('台', '臺')
+            if kw_alt != keyword:
+                kw_variants.append(kw_alt)
             kw_tl = self.matcher.poj_to_tailo(keyword)
-            if kw_tl and kw_tl != keyword:
-                where_clauses.append("(w.hanji LIKE ? OR w.definition LIKE ? OR w.tailo LIKE ? OR w.tailo LIKE ?)")
-                params.extend([f"%{keyword}%", f"%{keyword}%", f"%{keyword}%", f"%{kw_tl}%"])
-            else:
-                where_clauses.append("(w.hanji LIKE ? OR w.definition LIKE ? OR w.tailo LIKE ?)")
-                params.extend([f"%{keyword}%", f"%{keyword}%", f"%{keyword}%"])
+            kw_conds = []
+            for kv in kw_variants:
+                kw_conds.extend(["w.hanji LIKE ?", "w.definition LIKE ?", "w.tailo LIKE ?"])
+                params.extend([f"%{kv}%", f"%{kv}%", f"%{kv}%"])
+            if kw_tl and kw_tl not in kw_variants:
+                kw_conds.append("w.tailo LIKE ?")
+                params.append(f"%{kw_tl}%")
+            where_clauses.append("(" + " OR ".join(kw_conds) + ")")
             
         where_sql = " AND ".join(where_clauses)
         
@@ -1570,6 +1578,25 @@ class RhymeService:
         
         # 查詢詳細詞目
         group_by = "GROUP BY w.id" if category else ""
+        order_clauses = []
+        order_params = []
+        if kw_variants:
+            exact_ph = ",".join("?" for _ in kw_variants)
+            like_ph = " OR ".join("w.hanji LIKE ?" for _ in kw_variants)
+            order_clauses.append(f"(CASE WHEN w.hanji IN ({exact_ph}) THEN 0 WHEN ({like_ph}) THEN 1 ELSE 2 END) ASC")
+            order_params.extend(kw_variants)
+            order_params.extend([f"%{kv}%" for kv in kw_variants])
+        if category:
+            order_clauses.append("(CASE WHEN w.category_main = ? THEN 0 ELSE 1 END) ASC")
+            order_params.append(category)
+        order_clauses.extend([
+            "(CASE WHEN w.definition LIKE '(%' THEN 0 ELSE 1 END) ASC",
+            "(CASE WHEN w.char_count BETWEEN 2 AND 3 THEN 0 WHEN w.char_count = 4 THEN 1 WHEN w.char_count = 1 THEN 2 ELSE 3 END) ASC",
+            "LENGTH(w.definition) DESC"
+        ])
+        order_sql = "ORDER BY " + ", ".join(order_clauses)
+        exec_params = params + order_params + [limit, offset]
+
         select_sql = f"""
             SELECT w.id, w.word_type, w.hanji, w.tailo, w.pos, w.definition, 
                    w.rhyme_group, w.last_rhyme, w.tone, w.char_count, w.category_main,
@@ -1577,10 +1604,10 @@ class RhymeService:
             {base_from}
             WHERE {where_sql}
             {group_by}
-            ORDER BY (CASE WHEN w.definition LIKE '(%' THEN 0 ELSE 1 END) ASC, w.char_count ASC, LENGTH(w.definition) DESC
+            {order_sql}
             LIMIT ? OFFSET ?
         """
-        c.execute(select_sql, params + [limit, offset])
+        c.execute(select_sql, exec_params)
         rows = c.fetchall()
         conn.close()
         
