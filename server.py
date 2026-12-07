@@ -147,6 +147,8 @@ def suggest_api():
 
             raw_chars = re.sub(r"[^\w\u4e00-\u9fff]", "", current_line.strip())
             c_cnt = len(raw_chars) if raw_chars else 7
+            orthography = data.get('orthography', 'tailo')
+            ortho_label = "傳統白話字（POJ，如 ts→ch、ua→oa、ue→oe、ing→eng、nn→ⁿ）" if orthography == 'poj' else "教育部台羅拼音（Tâi-lô）"
             prompt = f"""你是一位精通台語流行歌與傳統唸歌的填詞專家。
 請針對這行台語歌詞提供詩意、道地且嚴格合律的深度改寫建議：
 - 前一句：{prev_line}
@@ -155,11 +157,12 @@ def suggest_api():
 - 原句字數：恰好 {c_cnt} 個漢字（七字調必須保持 {c_cnt} 字）
 - 目標押韻部：{target_rhyme_group} ({result.get('group_desc')})
 - 歌曲風格：{style}
+- 指定拼字系統：{ortho_label}
 {role_tone_prompt}
 
 請提供：
 1. 3 種不同情感層次（如深刻悲切、溫柔釋懷、大器滄桑）的整句改寫，每句字數嚴格恰為 {c_cnt} 字，末字精準符合 {target_rhyme_group} 韻部與指定之格律聲調。
-2. 標註改寫句的台羅拼音、聲調數字與韻腳字。
+2. 標註改寫句的{ortho_label}、聲調數字與韻腳字。
 3. 簡述文意與前後句的銜接理由。
 請用繁體中文與標準台灣教育部推薦用字回覆。"""
             ai_text = asyncio.run(service.call_gemini_ai(prompt, api_key=active_key))
@@ -228,6 +231,9 @@ def query_char_info():
         results = service.lookup_char(char)
         if not results:
             results = service.lookup_word(char)
+        for item in results:
+            if isinstance(item, dict) and item.get('tailo') and not item.get('poj'):
+                item['poj'] = service.matcher.tailo_to_poj(item['tailo'])
         return json_response({'results': results})
     except Exception as e:
         return json_response({'error': str(e)}, status=500)

@@ -9,13 +9,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://tauhu.tw/tauhu-oo.css">
   <script>
     tailwind.config = {
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"Noto Sans TC"', 'sans-serif'],
-            serif: ['"Noto Serif TC"', 'serif'],
+            sans: ['"TaigiPOJ"', '"Noto Sans TC"', '"tauhu-oo"', 'sans-serif'],
+            serif: ['"TaigiPOJ"', '"Noto Serif TC"', '"tauhu-oo"', 'serif'],
+            mono: ['"TaigiPOJ"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace'],
           },
           colors: {
             taigi: {
@@ -33,6 +35,23 @@
     }
   </script>
   <style>
+    /* 載入支援白話字 (POJ) 第八聲 U+030D 與 o͘ (U+0358) 與 ⁿ (U+207F) 的專用 SIL Andika 字型 */
+    @font-face {
+      font-family: 'TaigiPOJ';
+      src: url('/static/fonts/Andika-Regular.woff2') format('woff2');
+      font-weight: 100 500;
+      font-style: normal;
+      font-display: swap;
+      unicode-range: U+0000-036F, U+1E00-1EFF, U+207F;
+    }
+    @font-face {
+      font-family: 'TaigiPOJ';
+      src: url('/static/fonts/Andika-Bold.woff2') format('woff2');
+      font-weight: 600 900;
+      font-style: normal;
+      font-display: swap;
+      unicode-range: U+0000-036F, U+1E00-1EFF, U+207F;
+    }
     /* 韻部徽章色彩方案 */
     .badge-OPEN_A { background-color: #ecfdf5; color: #047857; border-color: #a7f3d0; }
     .badge-OPEN_E { background-color: #f0fdf4; color: #15803d; border-color: #bbf7d0; }
@@ -64,7 +83,7 @@
           <h1 class="text-xl font-bold tracking-tight font-serif flex items-center gap-2">
             台灣唸歌仔 AI創作工作台
             <span class="text-xs font-sans px-2 py-0.5 rounded-full bg-taigi-600/60 border border-taigi-400/40 text-taigi-100 font-normal">
-              13大通押部 + 教育部2.8萬詞庫
+              13大通押部 + 3.7萬台語詞庫
             </span>
           </h1>
           <p class="text-xs text-slate-300">智慧檢測・尾字換詞・前後句互換・文意連貫</p>
@@ -196,7 +215,7 @@
                 <option value="empty" selected>-- 自由創作 (空白) --</option>
                 <optgroup label="🔤 白話字 (POJ) / 教育部台羅 (Tâi-lô) 示範">
                   <option value="poj_demo">《正月迎春四句聯》（全羅馬字・支援白話字⇄台羅一鍵切換）</option>
-                  <option value="hanlo_demo">《思念心情七字調》（漢羅合用・尾韻 chhun-hong / sim-koaⁿ）</option>
+                  <option id="opt-sample-hanlo" value="hanlo_demo">《思念心情七字調》（漢羅合用・尾韻 chhun-hong / sim-koaⁿ）</option>
                 </optgroup>
                 <optgroup id="sample-group-kua" label="📖 歌仔冊參考寶庫">
                   <option value="kua_cai_excerpt">《最新十二碗菜歌》（精選前四葩・飲食風俗）</option>
@@ -261,7 +280,7 @@
             </span>
             <div>
               <h3 class="font-bold text-slate-800 text-base">題材 ⇄ 韻腳 雙向快查百寶箱（邊寫歌邊挑詞）</h3>
-              <p class="text-xs text-slate-400">可先選韻腳（如 ann 韻）再挑類別（如 心情、昆蟲、菜餚），或先選類別再挑韻腳；點擊詞彙直接加進歌詞！</p>
+              <p class="text-xs text-slate-400">可先選韻腳（如 <span id="hint-studio-rhyme-1">ann</span> 韻）再挑類別（如 心情、昆蟲、菜餚），或先選類別再挑韻腳；點擊詞彙直接加進歌詞！</p>
             </div>
           </div>
           <button onclick="switchTab('dictionary')" class="px-3 py-1.5 bg-taigi-50 hover:bg-taigi-100 text-taigi-700 border border-taigi-200 rounded-lg text-xs font-bold transition flex items-center gap-1.5 self-start sm:self-auto">
@@ -280,7 +299,7 @@
         <!-- 第二排：精確韻腳 / 子韻母快選 -->
         <div>
           <div class="text-xs font-bold text-slate-700 mb-1.5 flex items-center gap-1.5">
-            <i class="fa-solid fa-spell-check text-indigo-600"></i> 2. 常用韻腳（如 ann 韻、a 韻、ang 韻、ong 韻、i 韻）：
+            <i class="fa-solid fa-spell-check text-indigo-600"></i> 2. 常用韻腳（如 <span id="hint-studio-rhyme-2">ann</span> 韻、a 韻、ang 韻、ong 韻、i 韻）：
           </div>
           <div class="flex flex-wrap gap-1.5" id="studio-subrhyme-tags"></div>
         </div>
@@ -566,7 +585,7 @@
         <div class="text-xs font-medium text-slate-700 mb-2 flex items-center justify-between">
           <span class="flex items-center gap-1.5 font-bold text-slate-800">
             <i class="fa-solid fa-spell-check text-indigo-600"></i>
-            精確韻腳／子韻母（嚴押・如 ann 韻、a 韻、ang 韻、ong 韻、i 韻）：
+            精確韻腳／子韻母（嚴押・如 <span id="hint-dict-rhyme">ann</span> 韻、a 韻、ang 韻、ong 韻、i 韻）：
           </span>
           <span class="text-slate-400 text-xs">點選精確韻腳鎖定末字韻母</span>
         </div>
@@ -738,10 +757,10 @@
               <tr class="hover:bg-slate-50">
                 <td class="py-2.5 px-3 font-bold">6. 複元音調號標示位置</td>
                 <td class="py-2.5 px-3 font-mono font-bold text-taigi-700 bg-taigi-50/30">uá, uánn, uē, ue̍h, uí</td>
-                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">óa, óaⁿ, ōe, o̍eh, úi</td>
+                <td class="py-2.5 px-3 font-mono font-bold text-indigo-700 bg-indigo-50/30">óa, óaⁿ, ōe, oe̍h, úi</td>
                 <td class="py-2.5 px-3">
                   ・<code>oa / oaⁿ</code>（無塞音/鼻音韻尾時）：白話字調號標於 <b>o</b>（<code>óa, òaⁿ</code>），台羅標於 <b>a</b>（<code>uá, uànn</code>）。<br>
-                  ・<code>oe / oeh</code>：白話字調號標於 <b>o</b>（<code>óe, ōe, o̍eh</code>），台羅標於 <b>e</b>（<code>ué, uē, ue̍h</code>）。<br>
+                  ・<code>oe</code>（無韻尾）：白話字調號標於 <b>o</b>（<code>óe, ōe</code>），台羅標於 <b>e</b>（<code>ué, uē</code>）；入聲 <code>oeh</code> 白話字標於 <b>e</b>（<code>goe̍h, koe̍h</code>），台羅作 <code>ue̍h</code>。<br>
                   ・<code>ui</code>：白話字調號標於前字 <b>u</b>（<code>chúi 水</code>），台羅標於後字 <b>i</b>（<code>tsuí 水</code>）。
                 </td>
               </tr>
@@ -956,7 +975,7 @@
           <div class="font-bold flex items-center gap-1.5 mb-1">
             <i class="fa-solid fa-lightbulb text-amber-600"></i> 智慧音律解析與分段入庫
           </div>
-          系統將自動過濾空白行與段落標記，將內文以「四句為一葩」進行切分，並自動為每句句尾字標注台羅拼音、13 大通押部與聲調（依周定邦老師 1、5 最優與 4 8 4 8 入聲格律）。匯入後即可在寫歌時進行同主題與同韻借鑑！
+          系統將自動過濾空白行與段落標記，將內文以「四句為一葩」進行切分，並自動為每句句尾字標注<span id="hint-kua-import-roman">台羅拼音</span>、13 大通押部與聲調（依周定邦老師 1、5 最優與 4 8 4 8 入聲格律）。匯入後即可在寫歌時進行同主題與同韻借鑑！
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1221,8 +1240,8 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
     const JS_VALID_TL_RHYMES = new Set([
       "a", "ah", "ann", "annh", "ia", "iah", "iann", "iannh", "ua", "uah", "uann", "uannh",
       "e", "eh", "enn", "ennh", "ue", "ueh", "uenn", "uennh",
-      "i", "ih", "inn", "innh",
-      "o", "oh", "oo", "ooh", "onn", "onnh", "io", "ioh", "ioo",
+      "i", "ih", "inn", "innh", "ir",
+      "o", "oh", "oo", "ooh", "onn", "onnh", "io", "ioh", "ioo", "iooh",
       "u", "uh", "unnh",
       "au", "auh", "aunn", "aunnh", "iau", "iauh", "iaunn", "iu", "iuh", "iunn",
       "ai", "aih", "ainn", "uai", "uaih", "uainn", "uainnh", "ui", "uih", "uinn",
@@ -1245,6 +1264,8 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       else if (r.startsWith('oe')) r = 'ue' + r.slice(2);
       if (r === 'eng') r = 'ing';
       else if (r === 'ek') r = 'ik';
+      else if (r === 'ien') r = 'ian';
+      else if (r === 'iet') r = 'iat';
       else if (r === 'ou') r = 'oo';
       return r;
     }
@@ -1257,6 +1278,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       if (r === 'oo') return 'o\u0358';
       if (r === 'ooh') return 'o\u0358h';
       if (r === 'ioo') return 'io\u0358';
+      if (r === 'iooh') return 'io\u0358h';
       if (r.startsWith('ua')) r = 'oa' + r.slice(2);
       else if (r.startsWith('ue')) r = 'oe' + r.slice(2);
       if (r.endsWith('nnh')) r = r.slice(0, -3) + 'h\u207f';
@@ -1267,6 +1289,8 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
     function parseTaigiSyllable(syllable) {
       const raw = (syllable || '').trim();
       if (!raw) return null;
+      // 保留全大寫英文縮寫與系統標籤（如 OK, STOP_OK, AI, POJ, TV）
+      if (raw.length >= 2 && raw === raw.toUpperCase() && /[A-Z]/.test(raw)) return null;
       const isTitle = raw[0] === raw[0].toUpperCase() && raw[0] !== raw[0].toLowerCase();
       let s = raw.toLowerCase();
       let tone = null;
@@ -1318,7 +1342,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       }
       const core = pojRhyme.replace(/\u207f/g, '');
       let targetIdx = -1;
-      if (core === 'oa' || core === 'oe' || core === 'oeh') targetIdx = pojRhyme.indexOf('o');
+      if (core === 'oa' || core === 'oe') targetIdx = pojRhyme.indexOf('o');
       else if (core === 'ui' || core === 'uih') targetIdx = pojRhyme.indexOf('u');
       else if (pojRhyme.includes('a')) targetIdx = pojRhyme.indexOf('a');
       else if (pojRhyme.includes('e')) targetIdx = pojRhyme.indexOf('e');
@@ -1389,6 +1413,46 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       return currentOrthography === 'poj' ? tlRhymeToPoj(rhyme) : normalizeRhymeToTl(rhyme);
     }
 
+    function formatGroupDesc(gid, fallbackDesc = '') {
+      const info = (typeof rhymeGroupsData !== 'undefined' && rhymeGroupsData) ? rhymeGroupsData[gid] : null;
+      if (info) {
+        if (currentOrthography === 'poj' && info.description_poj) return info.description_poj;
+        if (info.description) return info.description;
+      }
+      let d = fallbackDesc || '';
+      if (currentOrthography === 'poj') {
+        d = d.replace(/ING/g, 'ENG').replace(/IK/g, 'EK');
+      } else {
+        d = d.replace(/ENG/g, 'ING').replace(/EK/g, 'IK');
+      }
+      return d;
+    }
+
+    function formatSystemText(text) {
+      if (!text) return '';
+      let res = String(text);
+      if (currentOrthography === 'poj') {
+        res = res.replace(/\ba\/ann\b/g, 'a/a\u207f').replace(/\bann 韻/g, 'a\u207f 韻');
+      } else {
+        res = res.replace(/\ba\/a\u207f/g, 'a/ann').replace(/\ba\u207f 韻/g, 'ann 韻');
+      }
+      return formatRoman(res);
+    }
+
+    function formatDefinition(defText) {
+      if (!defText) return '';
+      let s = String(defText);
+      const protectedTags = [];
+      s = s.replace(/[（(](?:POJ|白話字|台羅|Tâi-lô)[：:][^）)]+[）)]/g, (m) => {
+        const idx = protectedTags.length;
+        protectedTags.push(m);
+        return `\x00TAG_${idx}\x00`;
+      });
+      s = formatRoman(s);
+      s = s.replace(/\x00TAG_(\d+)\x00/g, (_, i) => protectedTags[Number(i)]);
+      return s;
+    }
+
     function updateRhymeSelectDropdowns() {
       const select = document.getElementById('assistant-target-rhyme');
       if (select && Object.keys(rhymeGroupsData).length > 0) {
@@ -1397,8 +1461,8 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
         for (const [gid, info] of Object.entries(rhymeGroupsData)) {
           const opt = document.createElement('option');
           opt.value = gid;
-          const vPreview = (info.variants || []).slice(0, 4).map(v => formatRhyme(v)).join(', ');
-          opt.textContent = `${gid} - ${info.description} (${vPreview}...)`;
+          const vPreview = Array.from(new Set((info.variants || []).map(v => formatRhyme(v)))).slice(0, 4).join(', ');
+          opt.textContent = `${gid} - ${formatGroupDesc(gid, info.description)} (${vPreview}...)`;
           select.appendChild(opt);
         }
         if (curVal) select.value = curVal;
@@ -1411,7 +1475,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
         for (const [gid, info] of Object.entries(rhymeGroupsData)) {
           const opt = document.createElement('option');
           opt.value = gid;
-          const vPreview = (info.variants || []).slice(0, 3).map(v => formatRhyme(v)).join(',');
+          const vPreview = Array.from(new Set((info.variants || []).map(v => formatRhyme(v)))).slice(0, 3).join(',');
           opt.textContent = `${gid} (${vPreview}...)`;
           kuaRhymeSelect.appendChild(opt);
         }
@@ -1440,6 +1504,40 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       if (ex1) ex1.textContent = currentOrthography === 'poj' ? 'a, ia, oa' : 'a, ia, ua';
       if (ex2) ex2.textContent = currentOrthography === 'poj' ? 'aⁿ' : 'ann';
 
+      const hintR1 = document.getElementById('hint-studio-rhyme-1');
+      const hintR2 = document.getElementById('hint-studio-rhyme-2');
+      const hintRD = document.getElementById('hint-dict-rhyme');
+      const rEx = currentOrthography === 'poj' ? 'aⁿ' : 'ann';
+      if (hintR1) hintR1.textContent = rEx;
+      if (hintR2) hintR2.textContent = rEx;
+      if (hintRD) hintRD.textContent = rEx;
+
+      const optHanlo = document.getElementById('opt-sample-hanlo');
+      if (optHanlo) {
+        optHanlo.textContent = currentOrthography === 'poj'
+          ? '《思念心情七字調》（漢羅合用・尾韻 chhun-hong / sim-koaⁿ）'
+          : '《思念心情七字調》（漢羅合用・尾韻 tshun-hong / sim-kuann）';
+      }
+
+      const lyricsBox = document.getElementById('lyrics-input');
+      if (lyricsBox) {
+        lyricsBox.placeholder = currentOrthography === 'poj'
+          ? '請在此輸入或貼上台語歌詞（完整支援：全漢字、傳統白話字 POJ 如 chhun-hong / sim-koaⁿ / hóe-kim-ko͘、教育部台羅 Tâi-lô、或漢羅合用）...\n系統會即時檢測每句尾字韻腳、分析 13 大通押韻部並依上方選定之【傳統白話字 POJ】呈現！'
+          : '請在此輸入或貼上台語歌詞（完整支援：全漢字、教育部台羅 Tâi-lô 如 tshun-hong / sim-kuann / hué-kim-koo、傳統白話字 POJ、或漢羅合用）...\n系統會即時檢測每句尾字韻腳、分析 13 大通押韻部並依上方選定之【教育部台羅 Tâi-lô】呈現！';
+      }
+
+      const dictKw = document.getElementById('dict-search-keyword');
+      if (dictKw) {
+        dictKw.placeholder = currentOrthography === 'poj'
+          ? '搜尋漢字、白話字 (POJ) 或中文釋義...'
+          : '搜尋漢字、台羅拼音 (Tâi-lô) 或中文釋義...';
+      }
+
+      const kuaImportHint = document.getElementById('hint-kua-import-roman');
+      if (kuaImportHint) {
+        kuaImportHint.textContent = currentOrthography === 'poj' ? '白話字 (POJ)' : '台羅拼音';
+      }
+
       const statLabel = document.getElementById('stat-ortho-mode-label');
       if (statLabel) {
         statLabel.textContent = currentOrthography === 'poj'
@@ -1457,6 +1555,16 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             onLyricsChange();
           }
         }
+      }
+
+      // 若 AI 換句面板有已選中的句子，同步切換顯示的拼音形式
+      if (typeof selectedLineIndex === 'number' && selectedLineIndex >= 0 && currentAnalysis && currentAnalysis.lines && currentAnalysis.lines[selectedLineIndex]) {
+        const focusEl = document.getElementById('focus-line-text');
+        const prevEl = document.getElementById('focus-prev-text');
+        const nextEl = document.getElementById('focus-next-text');
+        if (focusEl) focusEl.textContent = formatRoman(currentAnalysis.lines[selectedLineIndex].text);
+        if (prevEl && prevEl.textContent && prevEl.textContent !== '（無）') prevEl.textContent = formatRoman(prevEl.textContent);
+        if (nextEl && nextEl.textContent && nextEl.textContent !== '（無）') nextEl.textContent = formatRoman(nextEl.textContent);
       }
 
       // 立即重新渲染全站所有元件
@@ -1763,7 +1871,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
         let messagesHtml = '';
         if (s.messages && s.messages.length > 0) {
           messagesHtml = `<ul class="mt-2 space-y-1 text-xs">` + 
-            s.messages.map(m => `<li class="flex items-start gap-1.5"><span class="text-slate-400 mt-0.5">•</span><span>${m}</span></li>`).join('') +
+            s.messages.map(m => `<li class="flex items-start gap-1.5"><span class="text-slate-400 mt-0.5">•</span><span>${formatSystemText(m)}</span></li>`).join('') +
             `</ul>`;
         }
 
@@ -1795,7 +1903,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             </span>
           </div>
           <div class="text-xs text-slate-600 mt-1 leading-relaxed">
-            ${s.summary}
+            ${formatSystemText(s.summary)}
           </div>
           ${messagesHtml}
           ${actionBtn}
@@ -1821,7 +1929,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       
       const primGrp = data.primary_group || '未檢測';
       document.getElementById('stat-primary-group').textContent = primGrp;
-      document.getElementById('stat-primary-desc').textContent = data.primary_desc || '';
+      document.getElementById('stat-primary-desc').textContent = data.primary_group ? formatGroupDesc(data.primary_group, data.primary_desc || '') : (data.primary_desc || '');
 
       const warnings = data.lines.filter(l => l.is_valid && l.rhyme_status === '出韻').length;
       document.getElementById('stat-warning-count').textContent = `${warnings} 行`;
@@ -1914,7 +2022,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             </div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
-                <span class="font-serif text-base text-slate-900 truncate">${l.text}</span>
+                <span class="font-serif text-base text-slate-900 truncate">${formatRoman(l.text)}</span>
                 ${roleBadge}
               </div>
               <div class="text-xs text-slate-500 flex items-center flex-wrap gap-2 mt-1">
@@ -1952,7 +2060,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       switchTab('assistant');
 
       document.getElementById('focus-line-num').textContent = curLine.line_no;
-      document.getElementById('focus-line-text').textContent = curLine.text;
+      document.getElementById('focus-line-text').textContent = formatRoman(curLine.text);
 
       // 設置四句聯角色標籤
       const roleBadge = document.getElementById('focus-role-badge');
@@ -1986,8 +2094,8 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
         }
       }
 
-      document.getElementById('focus-prev-text').textContent = prevText;
-      document.getElementById('focus-next-text').textContent = nextText;
+      document.getElementById('focus-prev-text').textContent = prevText === '（無）' ? prevText : formatRoman(prevText);
+      document.getElementById('focus-next-text').textContent = nextText === '（無）' ? nextText : formatRoman(nextText);
 
       // 目標韻部：預設帶入歌詞主韻，若自身就是主韻則維持自身
       const targetGroup = currentAnalysis.primary_group || curLine.rhyme_group || 'OPEN_A';
@@ -2175,7 +2283,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             <div class="flex items-center justify-between flex-wrap gap-2">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-xs font-mono font-bold border border-slate-200">${charBadge}</span>
-                <span class="text-lg font-serif font-bold text-slate-900">${item.replaced_word}</span>
+                <span class="text-lg font-serif font-bold text-slate-900">${formatRoman(item.replaced_word)}</span>
                 <span class="text-xs font-mono text-taigi-700 font-semibold bg-white px-2 py-0.5 rounded border border-slate-200">${formatRoman(item.tailo)}</span>
                 ${item.pos ? `<span class="text-[11px] text-taigi-700 bg-taigi-50 px-1.5 py-0.5 rounded border border-taigi-200">${item.pos}</span>` : ''}
                 ${badgeHtml}
@@ -2191,7 +2299,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             </div>
 
             <div class="text-[11px] text-slate-600 bg-amber-50/50 p-2 rounded-lg border border-amber-100/60 leading-normal">
-              <i class="fa-solid fa-feather mr-1 text-amber-500"></i>${formatRoman(item.reason || item.definition || '契合歌詞情境之押韻改寫')}
+              <i class="fa-solid fa-feather mr-1 text-amber-500"></i>${formatDefinition(item.reason || item.definition || '契合歌詞情境之押韻改寫')}
             </div>
           `;
           wordList.appendChild(div);
@@ -2215,14 +2323,14 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
                 <span class="px-1.5 py-0.2 rounded bg-blue-100 text-blue-800 text-[10px] font-mono font-bold">${pBadge}</span>
                 <span class="font-medium text-blue-900">${alt.direction}</span>
               </div>
-              <button onclick="applyPrevLineSwap('${escapeQuote(alt.suggested_prev)}')" class="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-medium transition">
+              <button onclick="applyPrevLineSwap('${escapeQuote(formatRoman(alt.suggested_prev))}')" class="px-2 py-0.5 bg-blue-600 hover:bg-blue-500 text-white rounded text-[11px] font-medium transition">
                 套用上句改寫
               </button>
             </div>
             <div class="font-serif text-slate-800 text-sm">
-              改寫上句：<b class="text-blue-700 font-bold">${alt.suggested_prev}</b>
+              改寫上句：<b class="text-blue-700 font-bold">${formatRoman(alt.suggested_prev)}</b>
             </div>
-            <div class="text-[11px] text-slate-500">${alt.explanation}</div>
+            <div class="text-[11px] text-slate-500">${formatSystemText(alt.explanation)}</div>
           `;
           prevList.appendChild(div);
         });
@@ -2243,11 +2351,11 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             <div>
               <div class="flex items-center gap-1.5">
                 <span class="px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 text-[10px] font-mono font-bold">${iBadge}</span>
-                <span class="font-serif text-sm font-bold text-slate-900">${inv.line}</span>
+                <span class="font-serif text-sm font-bold text-slate-900">${formatRoman(inv.line)}</span>
               </div>
-              <div class="text-[11px] text-purple-700 mt-1">${inv.type}：${inv.note}</div>
+              <div class="text-[11px] text-purple-700 mt-1">${inv.type}：${formatRoman(inv.note)}</div>
             </div>
-            <button onclick="applySuggestedLine('${escapeQuote(inv.line)}')" class="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-[11px] font-medium transition flex-shrink-0">
+            <button onclick="applySuggestedLine('${escapeQuote(formatRoman(inv.line))}')" class="px-2 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded text-[11px] font-medium transition flex-shrink-0">
               套用倒裝
             </button>
           `;
@@ -2270,11 +2378,11 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             <div>
               <div class="flex items-center gap-1.5">
                 <span class="px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 text-[10px] font-mono font-bold">${nBadge}</span>
-                <span class="font-serif text-sm font-bold text-slate-900">${nc.line}</span>
+                <span class="font-serif text-sm font-bold text-slate-900">${formatRoman(nc.line)}</span>
               </div>
-              <div class="text-[11px] text-amber-700 mt-1">${nc.note}</div>
+              <div class="text-[11px] text-amber-700 mt-1">${formatRoman(nc.note)}</div>
             </div>
-            <button onclick="insertNextLine('${escapeQuote(nc.line)}')" class="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded text-[11px] font-medium transition flex-shrink-0">
+            <button onclick="insertNextLine('${escapeQuote(formatRoman(nc.line))}')" class="px-2 py-1 bg-amber-600 hover:bg-amber-500 text-white rounded text-[11px] font-medium transition flex-shrink-0">
               ➕ 插入下句
             </button>
           `;
@@ -2318,14 +2426,14 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
                 <div class="flex items-center justify-between text-xs py-1 border-b border-amber-100/60 last:border-b-0">
                   <div class="flex items-center gap-2">
                     ${rBadge}
-                    <span class="font-serif ${matchCls}">${ln.line_text}</span>
+                    <span class="font-serif ${matchCls}">${formatRoman(ln.line_text)}</span>
                   </div>
                   <div class="flex items-center gap-1.5 text-[11px]">
-                    <span class="text-slate-600 font-serif"><b>${ln.end_char}</b></span>
+                    <span class="text-slate-600 font-serif"><b>${formatRoman(ln.end_char)}</b></span>
                     <span class="font-mono text-slate-500 text-[10px]">(${formatRoman(ln.end_tailo)})</span>
                     ${toneBadge}
                     <span class="px-1.5 py-0.2 text-[10px] rounded border font-medium ${rhymeCls}">${ln.rhyme_group}</span>
-                    <button onclick="insertKuaLineToLyrics('${escapeQuote(ln.line_text)}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-medium transition" title="引用此句至歌詞">
+                    <button onclick="insertKuaLineToLyrics('${escapeQuote(formatRoman(ln.line_text))}')" class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-medium transition" title="引用此句至歌詞">
                       引用
                     </button>
                   </div>
@@ -2438,6 +2546,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             prev_line: prevLine === '（無）' ? '' : prevLine,
             next_line: nextLine === '（無）' ? '' : nextLine,
             role_index: (currentAnalysis && currentAnalysis.lines[selectedLineIndex]) ? currentAnalysis.lines[selectedLineIndex].role_index : 2,
+            orthography: currentOrthography,
             api_key: apiKey,
             request_ai_gemini: true
           })
@@ -2814,7 +2923,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
             </div>
 
             <div class="text-xs text-slate-600 mt-2 leading-relaxed line-clamp-3">
-              ${formatRoman(w.definition || '（無釋義）')}
+              ${formatDefinition(w.definition || '（無釋義）')}
             </div>
           </div>
 
@@ -2882,7 +2991,7 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
         btn.className = `px-2.5 py-1.5 rounded-xl text-xs bg-white hover:bg-taigi-50 border ${isOptTone ? 'border-emerald-200 hover:border-emerald-400' : 'border-slate-200 hover:border-taigi-400'} shadow-2xs transition flex items-center gap-1.5 group`;
         btn.title = `${w.hanji} (${formatRoman(w.tailo)}) [${w.rhyme_group} / ${formatRhyme(w.last_rhyme)}韻]
 分類：${w.categories || ''}
-釋義：${formatRoman(w.definition || '')}
+釋義：${formatDefinition(w.definition || '')}
 （點擊直接插入歌詞編輯器）`;
         btn.innerHTML = `
           <span class="text-[11px]">${catIcon}</span>
@@ -2920,12 +3029,22 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
               <span class="px-2.5 py-1 rounded-lg text-xs font-bold border ${badgeClass}">${gid}</span>
               <span class="text-xs text-slate-400 font-medium">${TYPE_NAMES[info.type] || info.type}</span>
             </div>
-            <h3 class="text-base font-bold text-slate-900 mt-2">${info.description}</h3>
+            <h3 class="text-base font-bold text-slate-900 mt-2">${formatGroupDesc(gid, info.description)}</h3>
 
             <div class="mt-3">
               <div class="text-xs text-slate-400 mb-1.5">包含韻母（點擊韻母可反查詞彙）：</div>
               <div class="flex flex-wrap gap-1">
-                ${(info.variants || []).map(v => `<button onclick="filterDictBySubRhyme('${gid}', '${v}')" class="px-2 py-0.5 text-xs font-mono rounded bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 text-slate-700 border border-slate-200 transition">${formatRhyme(v)}</button>`).join('')}
+                ${(() => {
+                  const seenDisp = new Set();
+                  return (info.variants || []).reduce((acc, v) => {
+                    const disp = formatRhyme(v);
+                    if (!seenDisp.has(disp)) {
+                      seenDisp.add(disp);
+                      acc.push(`<button onclick="filterDictBySubRhyme('${gid}', '${v}')" class="px-2 py-0.5 text-xs font-mono rounded bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-300 text-slate-700 border border-slate-200 transition">${disp}</button>`);
+                    }
+                    return acc;
+                  }, []).join('');
+                })()}
               </div>
             </div>
           </div>
@@ -3310,17 +3429,17 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
               <div class="flex items-center justify-between text-xs py-1.5 px-2 rounded-lg bg-white border border-slate-100 hover:border-slate-300 transition">
                 <div class="flex items-center gap-2.5 min-w-0">
                   ${roleBadge}
-                  <span class="font-serif text-sm font-semibold text-slate-900">${ln.line_text}</span>
+                  <span class="font-serif text-sm font-semibold text-slate-900">${formatRoman(ln.line_text)}</span>
                 </div>
                 <div class="flex items-center gap-2 flex-shrink-0">
-                  <span class="text-xs text-slate-600 font-serif">尾字: <b>${ln.end_char}</b></span>
+                  <span class="text-xs text-slate-600 font-serif">尾字: <b>${formatRoman(ln.end_char)}</b></span>
                   <span class="font-mono text-taigi-700 font-semibold text-xs">(${formatRoman(ln.end_tailo)})</span>
                   ${toneBadge}
                   <span class="px-2 py-0.5 text-xs rounded border font-medium ${rhymeCls}">${ln.rhyme_group}</span>
-                  <button onclick="insertKuaLineToLyrics('${escapeQuote(ln.line_text)}')" class="px-2 py-1 bg-taigi-50 hover:bg-taigi-100 text-taigi-800 border border-taigi-200 rounded text-xs font-medium transition" title="引用此句至歌詞編輯區">
+                  <button onclick="insertKuaLineToLyrics('${escapeQuote(formatRoman(ln.line_text))}')" class="px-2 py-1 bg-taigi-50 hover:bg-taigi-100 text-taigi-800 border border-taigi-200 rounded text-xs font-medium transition" title="引用此句至歌詞編輯區">
                     引用本句
                   </button>
-                  <button onclick="copyToClipboard('${escapeQuote(ln.line_text)}')" class="p-1 text-slate-400 hover:text-slate-600 transition" title="複製本句">
+                  <button onclick="copyToClipboard('${escapeQuote(formatRoman(ln.line_text))}')" class="p-1 text-slate-400 hover:text-slate-600 transition" title="複製本句">
                     <i class="fa-regular fa-copy"></i>
                   </button>
                 </div>
@@ -3465,7 +3584,9 @@ Siang-lâng thoân-îⁿ ji̍p tōa-thiaⁿ`,
       const statusText = document.getElementById('kua-import-status-text');
       btn.disabled = true;
       btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin mr-1"></i> 解析入庫中...`;
-      if (statusText) statusText.textContent = '系統正在進行逐句台羅拼音分析與四句聯切分...';
+      if (statusText) statusText.textContent = currentOrthography === 'poj'
+        ? '系統正在進行逐句白話字 (POJ) 拼音分析與四句聯切分...'
+        : '系統正在進行逐句台羅拼音分析與四句聯切分...';
 
       try {
         const res = await fetch('/api/kua_a_tsheh', {

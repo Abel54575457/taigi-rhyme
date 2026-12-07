@@ -1762,14 +1762,15 @@ class RhymeService:
             ORDER BY cnt DESC
         """
         c.execute(rhyme_sql, rhyme_params)
-        raw_sub_rhymes = [{"rhyme": r["last_rhyme"], "count": r["cnt"], "active": (r["last_rhyme"] == rhyme)} for r in c.fetchall()]
+        clean_rhyme = self.matcher.normalize_rhyme_to_tl(rhyme) if rhyme else None
+        raw_sub_rhymes = [{"rhyme": r["last_rhyme"], "count": r["cnt"], "active": (r["last_rhyme"] == clean_rhyme)} for r in c.fetchall()]
 
         # 確保若當前選定了某個 rhyme (如 ann)，即使在該分類下嚴格詞數為 0，也保留在列表中顯示為 active
         existing_rhyme_names = {r["rhyme"] for r in raw_sub_rhymes}
-        if rhyme and rhyme.strip().lower() not in existing_rhyme_names:
-            raw_sub_rhymes.insert(0, {"rhyme": rhyme.strip().lower(), "count": 0, "active": True})
+        if clean_rhyme and clean_rhyme not in existing_rhyme_names:
+            raw_sub_rhymes.insert(0, {"rhyme": clean_rhyme, "count": 0, "active": True})
         elif not rhyme_group and "ann" not in existing_rhyme_names:
-            raw_sub_rhymes.append({"rhyme": "ann", "count": 0, "active": (rhyme == "ann")})
+            raw_sub_rhymes.append({"rhyme": "ann", "count": 0, "active": (clean_rhyme == "ann")})
 
         # 置頂代表性韻腳（讓 ann 韻、a 韻、i 韻、u 韻、e 韻、oo 韻、ang 韻、ong 韻 等在第一排即可點選）
         featured_rhymes = ["ann", "a", "ia", "ua", "iann", "uann", "i", "inn", "u", "e", "ue", "enn", "oo", "o", "io", "ai", "ui", "au", "iau", "iu", "ang", "an", "ian", "uan", "am", "in", "ing", "un", "ong", "iong", "ng"]
@@ -2361,26 +2362,26 @@ class RhymeService:
         # 2. 句尾字替換推薦列表 (嚴格對齊字數，支援漢字與羅馬字白話字/台羅句尾)
         word_replacement_lines = []
         roman_tail_re = re.compile(r'([a-zA-ZÀ-ɏḀ-ỿ̀-ͯⁿ·•0-9]+(?:[-\s]+[a-zA-ZÀ-ɏḀ-ỿ̀-ͯⁿ·•0-9]+)*)$')
-        has_hanji_in_cur = bool(re.search(r'[一-鿿]', clean_cur))
+
+        def replace_line_tail(line_text: str, rep_hanji: str, rep_tailo: str) -> str:
+            has_hanji = bool(re.search(r'[一-鿿]', line_text))
+            syl_len = len(rep_hanji)
+            clean_tailo = re.sub(r'【[^】]+】', '', rep_tailo).split('/')[0].strip()
+            m_t = roman_tail_re.search(line_text)
+            if m_t:
+                syls = re.split(r'[-\s]+', m_t.group(1))
+                prefix = line_text[:m_t.start()]
+                kept_syls = "-".join(syls[:-syl_len]) + "-" if len(syls) > syl_len else ""
+                rep_tok = rep_hanji if has_hanji else clean_tailo
+                return prefix + kept_syls + rep_tok
+            if len(line_text) >= syl_len:
+                return line_text[:-syl_len] + rep_hanji
+            return rep_hanji if has_hanji else clean_tailo
+
         for w in word_suggestions:
             hanji = w["hanji"]
-            w_len = len(hanji)
-            m_tail = roman_tail_re.search(clean_cur)
-            if m_tail:
-                tail_str = m_tail.group(1)
-                syls = re.split(r'[-\s]+', tail_str)
-                prefix = clean_cur[:m_tail.start()]
-                if len(syls) > w_len:
-                    kept_syls = "-".join(syls[:-w_len]) + "-"
-                else:
-                    kept_syls = ""
-                rep_token = hanji if has_hanji_in_cur else f"{w['tailo']} ({hanji})"
-                fixed_preview = prefix + kept_syls + rep_token
-            elif len(clean_cur) >= w_len:
-                fixed_preview = clean_cur[:-w_len] + hanji
-            else:
-                fixed_preview = hanji
-            an_fix = self.analyze_single_line(re.sub(r'\s*\([^)]*\)$', '', fixed_preview))
+            fixed_preview = replace_line_tail(clean_cur, hanji, w["tailo"])
+            an_fix = self.analyze_single_line(fixed_preview)
             syl_cnt = an_fix.get("syllable_count") or len(fixed_preview)
             char_tag = f"[{syl_cnt}字]"
             word_replacement_lines.append({
@@ -2399,9 +2400,9 @@ class RhymeService:
                 "source": "本地精準詞庫 (字數嚴格對齊)"
             })
 
-        # 3. 句型倒裝與修辭建議
+        # 3. 句型倒裝與修辭建議（純漢字句型才執行字元位置對調，避免羅馬字音節被腰斬）
         inversion_suggestions = []
-        if word_suggestions:
+        if word_suggestions and not re.search(r'[a-zA-Z]', clean_cur):
             top_w = word_suggestions[0]["hanji"]
             w_len = len(top_w)
             if len(clean_cur) >= 7:
@@ -2426,14 +2427,14 @@ class RhymeService:
             prev_alts = self.suggest_rhyming_words(clean_prev, cur_grp, role_index=2, top_k=3)
             for pa in prev_alts:
                 pa_w = pa["hanji"]
-                p_len = len(pa_w)
-                fixed_prev = clean_prev[:-p_len] + pa_w if len(clean_prev) >= p_len else pa_w
+                fixed_prev = replace_line_tail(clean_prev, pa_w, pa["tailo"])
+                prev_cnt = self.analyze_single_line(fixed_prev).get("syllable_count") or len(fixed_prev)
                 alternations.append({
                     "direction": "改上一句以遷就本句",
                     "suggested_prev": fixed_prev,
                     "suggested_current": clean_cur,
-                    "char_count": len(fixed_prev),
-                    "char_tag": f"[{len(fixed_prev)}字]",
+                    "char_count": prev_cnt,
+                    "char_tag": f"[{prev_cnt}字]",
                     "rhyme_group": cur_grp,
                     "explanation": f"保留當前句「{clean_cur}」，將上一句改為「{fixed_prev}」，兩句通押 {cur_grp} 韻！"
                 })

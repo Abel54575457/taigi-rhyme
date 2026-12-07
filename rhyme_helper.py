@@ -102,6 +102,10 @@ class TaiwaneseRhymeMatcher:
             r = r.replace(k, v)
         if r.endswith('hnn'):
             r = r[:-3] + 'nnh'
+        if r == 'ien':
+            r = 'ian'
+        elif r == 'iet':
+            r = 'iat'
         if r.startswith('oa'):
             r = 'ua' + r[2:]
         elif r.startswith('oe'):
@@ -133,6 +137,8 @@ class TaiwaneseRhymeMatcher:
             return 'o\u0358h'
         if r == 'ioo':
             return 'io\u0358'
+        if r == 'iooh':
+            return 'io\u0358h'
         if r.startswith('ua'):
             r = 'oa' + r[2:]
         elif r.startswith('ue'):
@@ -188,7 +194,7 @@ class TaiwaneseRhymeMatcher:
         clean_s = re.sub(r'[^a-z]', '', s)
         
         # 若仍無聲調，依舒聲/入聲規則判定本調
-        if is_neutral:
+        if tone_num is None and is_neutral:
             tone_num = 0
         elif tone_num is None and clean_s:
             if clean_s[-1] in ('p', 't', 'k', 'h'):
@@ -245,7 +251,7 @@ class TaiwaneseRhymeMatcher:
         依傳統白話字 (POJ) 調號規則將聲調標記於 POJ 韻母上：
         - o͘ 標於 o 上（ó͘, ò͘, ô͘, ō͘, o̍͘h）
         - oa, oaⁿ（無塞音/鼻音韻尾）標於 o 上（óa, òa, ôa, ōa, óaⁿ, òaⁿ）；若有韻尾 oan, oat, oah, oai 則標於 a 上
-        - oe, oeh, oeⁿ 標於 o 上（óe, òe, ôe, ōe, o̍eh）
+        - oe, oeⁿ 標於 o 上（óe, òe, ôe, ōe）；oeh 標於 e 上（goe̍h, koe̍h, poe̍h）
         - ui, uih, uiⁿ 標於 u 上（úi, ùi, ûi, ūi）
         - iu 標於 u 上（iú, iù, iû, iū）
         - 其餘依 a > e > o > u > i > ng > m 順序標記
@@ -261,7 +267,7 @@ class TaiwaneseRhymeMatcher:
 
         core = poj_rhyme.replace('\u207f', '')
         target_idx = -1
-        if core in ('oa', 'oe', 'oeh'):
+        if core in ('oa', 'oe'):
             target_idx = poj_rhyme.find('o')
         elif core in ('ui', 'uih'):
             target_idx = poj_rhyme.find('u')
@@ -330,6 +336,8 @@ class TaiwaneseRhymeMatcher:
         raw = syllable.strip()
         if not raw:
             return syllable
+        if len(raw) >= 2 and raw.isupper() and any(ch.isalpha() for ch in raw):
+            return syllable
         is_title = raw[0].isupper()
         init, tl_rhyme, tone = self.split_syllable(raw)
         if not init and not tl_rhyme:
@@ -347,6 +355,8 @@ class TaiwaneseRhymeMatcher:
     def convert_syllable_to_tl(self, syllable: str) -> str:
         raw = syllable.strip()
         if not raw:
+            return syllable
+        if len(raw) >= 2 and raw.isupper() and any(ch.isalpha() for ch in raw):
             return syllable
         is_title = raw[0].isupper()
         init, tl_rhyme, tone = self.split_syllable(raw)
